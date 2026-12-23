@@ -1,0 +1,34 @@
+[general]
+name=Scholar Atlas
+qgisMinimumVersion=3.22
+qgisMaximumVersion=4.99
+supportsQt6=True
+description=Map and graph of the relationships between scientific articles and their authors' institutions, from a folder of PDFs. Interface in Portuguese, English and French.
+description[pt]=Mapa e grafo de relações entre artigos científicos e as instituições dos autores, a partir de uma pasta de PDFs. Interface em português, inglês e francês.
+description[en]=Map and graph of the relationships between scientific articles and their authors' institutions, from a folder of PDFs. Interface in Portuguese, English and French.
+description[fr]=Carte et graphe des relations entre des articles scientifiques et les institutions de leurs auteurs, à partir d'un dossier de PDF. Interface en portugais, anglais et français.
+about=Reads a folder of PDF articles, identifies each one in OpenAlex by its DOI (or title), retrieves authors and affiliations (also from the text of the PDF), georeferences the institutions and creates point layers (institutions, coloured by thematic community) and curved lines (links by fractional co-authorship and thematic similarity). Computes degree, strength, betweenness and Louvain communities, and exports the graphs as GraphML for Gephi. Unlike the Bibliometric Analysis plugin, which starts from RIS or BibTeX reference files and maps results by country, Scholar Atlas starts from the PDFs themselves and places each institution at its own location, with the links between institutions drawn on the map. Requires an Internet connection to query OpenAlex (a free API key is recommended): only the DOI, the titles and, when missing, institution names are sent; the PDFs never leave the computer. No external Python library is required; PyMuPDF is optional and improves title detection (pip install pymupdf, see the README).
+about[pt]=Lê uma pasta de artigos em PDF, identifica cada artigo pelo DOI (ou pelo título) no OpenAlex, obtém autores e afiliações (também a partir do texto do PDF), georreferencia as instituições e cria camadas de pontos (instituições, coloridas por comunidade temática) e linhas curvas (ligações por coautoria fracionada e por semelhança temática). Calcula grau, força, intermediação e comunidades de Louvain, e exporta os grafos em GraphML para o Gephi. Ao contrário do plugin Bibliometric Analysis, que parte de ficheiros de referências RIS ou BibTeX e mapeia os resultados por país, o Scholar Atlas parte dos próprios PDFs e coloca cada instituição na sua localização, com as ligações entre instituições desenhadas no mapa. Precisa de ligação à Internet para consultar o OpenAlex (recomenda-se uma chave de API gratuita): só são enviados o DOI, os títulos e, quando faltam, os nomes das instituições; os PDFs não saem do computador. Não exige bibliotecas Python externas; o PyMuPDF é opcional e melhora a deteção dos títulos (pip install pymupdf, ver o README).
+about[en]=Reads a folder of PDF articles, identifies each one in OpenAlex by its DOI (or title), retrieves authors and affiliations (also from the text of the PDF), georeferences the institutions and creates point layers (institutions, coloured by thematic community) and curved lines (links by fractional co-authorship and thematic similarity). Computes degree, strength, betweenness and Louvain communities, and exports the graphs as GraphML for Gephi. Unlike the Bibliometric Analysis plugin, which starts from RIS or BibTeX reference files and maps results by country, Scholar Atlas starts from the PDFs themselves and places each institution at its own location, with the links between institutions drawn on the map. Requires an Internet connection to query OpenAlex (a free API key is recommended): only the DOI, the titles and, when missing, institution names are sent; the PDFs never leave the computer. No external Python library is required; PyMuPDF is optional and improves title detection (pip install pymupdf, see the README).
+about[fr]=Lit un dossier d'articles en PDF, identifie chaque article dans OpenAlex par son DOI (ou son titre), récupère les auteurs et les affiliations (y compris à partir du texte du PDF), géoréférence les institutions et crée des couches de points (institutions, colorées par communauté thématique) et de lignes courbes (liens de copublication en comptage fractionnaire et de similarité thématique). Calcule le degré, la force, l'intermédiarité et les communautés de Louvain, et exporte les graphes en GraphML pour Gephi. À la différence de l'extension Bibliometric Analysis, qui part de fichiers de références RIS ou BibTeX et cartographie les résultats par pays, Scholar Atlas part des PDF eux-mêmes et place chaque institution à son propre emplacement, avec les liens entre institutions dessinés sur la carte. Nécessite une connexion Internet pour interroger OpenAlex (une clé API gratuite est recommandée) : seuls le DOI, les titres et, lorsqu'ils manquent, les noms des institutions sont envoyés ; les PDF ne quittent pas l'ordinateur. Aucune bibliothèque Python externe n'est requise ; PyMuPDF est facultatif et améliore la détection des titres (pip install pymupdf, voir le README).
+version=0.5.1
+author=Antonio Jorge Costa
+email=afonso.costa@gmail.com
+category=Vector
+tags=bibliometrics,articles,graph,network,openalex,doi,institutions,co-authorship
+tags[pt]=bibliometria,artigos,grafo,rede,openalex,doi,instituições,coautoria
+tags[fr]=bibliométrie,articles,graphe,réseau,openalex,doi,institutions,copublication
+experimental=True
+deprecated=False
+icon=icon.svg
+homepage=https://github.com/arkeos/Scholar-Atlas
+tracker=https://github.com/arkeos/Scholar-Atlas/issues
+repository=https://github.com/arkeos/Scholar-Atlas
+license=GPL-2.0-or-later
+changelog=0.5.1
+    - GPL v2 or later licence, author and links to the source code repository
+    0.5.0
+    - Renamed to Scholar Atlas (previously Article Network)
+    - Settings, API key and cache from the old name are copied automatically
+    0.4.0
+    - Interface, layers and documentation in Portuguese, English and French

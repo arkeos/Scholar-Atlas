@@ -1,0 +1,502 @@
+# -*- coding: utf-8 -*-
+"""Janela do plugin: configuração, progresso e resultados num só sítio.
+
+A janela não é modal: o utilizador pode continuar a usar o QGIS, fechar a
+janela (a análise continua em segundo plano) e voltar a abri-la pelo menu.
+"""
+import os
+import time
+
+from qgis.core import QgsSettings
+from qgis.gui import QgsFileWidget
+from qgis.PyQt.QtCore import Qt, QTimer, QUrl, pyqtSignal
+from qgis.PyQt.QtGui import QBrush, QColor, QDesktopServices
+from qgis.PyQt.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
+                                 QDoubleSpinBox,
+                                 QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+                                 QGridLayout, QScrollArea, QFrame,
+                                 QLineEdit, QPlainTextEdit, QProgressBar, QPushButton,
+                                 QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                                 QWidget)
+
+from .core import pipeline
+from .core.pdf_extract import available_backends
+from .i18n import LANGUAGES, decimal, tn, tr
+from .layers import enum
+
+S = 'scholar_atlas/'
+SIGNUP_URL = 'https://openalex.org/signup'
+ERR = '#b02a37'
+
+# Ordem da tabela: primeiro o que precisa de atenção.
+STATE_ORDER = [pipeline.ST_UNREADABLE, pipeline.ST_NOT_FOUND, pipeline.ST_TITLE,
+               pipeline.ST_PDF_AFF, pipeline.ST_DUPLICATE, pipeline.ST_TEXT_ONLY,
+               pipeline.ST_DOI]
+# A cor é só um reforço: o estado está sempre escrito por extenso.
+STATE_COLORS = {pipeline.ST_DOI: '#1e7e34', pipeline.ST_TITLE: '#9a6700',
+                pipeline.ST_PDF_AFF: '#9a6700', pipeline.ST_NOT_FOUND: ERR,
+                pipeline.ST_UNREADABLE: ERR}
+
+
+def _hint(text):
+    lbl = QLabel(text)
+    lbl.setWordWrap(True)
+    lbl.setTextFormat(enum(Qt, 'TextFormat', 'RichText'))
+    lbl.setOpenExternalLinks(True)
+    font = lbl.font()
+    font.setPointSizeF(font.pointSizeF() * 0.92)
+    lbl.setFont(font)
+    return lbl
+
+
+class _Form(QGridLayout):
+    """Grelha de duas colunas (rótulo | campo). Ao contrário do QFormLayout,
+    calcula bem a altura dos textos de ajuda com várias linhas."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setColumnStretch(1, 1)
+        self._row = 0
+
+    def addRow(self, label, field=None):  # noqa: N802 - mesmo nome que QFormLayout
+        if field is None:  # widget a ocupar as duas colunas
+            self.addWidget(label, self._row, 0, 1, 2)
+        else:
+            if isinstance(label, str):
+                label = QLabel(label) if label else None
+                if label is not None and isinstance(field, QWidget):
+                    label.setBuddy(field)
+            if label is not None:
+                self.addWidget(label, self._row, 0)
+            if isinstance(field, QWidget):
+                self.addWidget(field, self._row, 1)
+            else:
+                self.addLayout(field, self._row, 1)
+        self._row += 1
+
+
+class ScholarAtlasDialog(QDialog):
+    run_requested = pyqtSignal(dict)
+    cancel_requested = pyqtSignal()
+    language_changed = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Scholar Atlas')
+        self.setMinimumWidth(640)
+        self._running = False
+        self._out_dir = ''
+        st = QgsSettings()
+        lay = QVBoxLayout(self)
+
+        intro = QLabel(tr('Escolha uma pasta com artigos em PDF. O plugin identifica cada '
+                       'artigo, localiza as instituições dos autores e desenha no mapa as '
+                       'ligações entre elas, por coautoria e por semelhança de tema.'))
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+
+        self.cfg = QWidget()
+        cfg = QVBoxLayout(self.cfg)
+        cfg.setContentsMargins(0, 0, 0, 0)
+
+        # --- Língua ----------------------------------------------------
+        lang_row = QHBoxLayout()
+        lang_label = QLabel('Língua / Language / Langue:')
+        self.language = QComboBox()
+        self.language.addItem(tr('Automática (a do QGIS)'), '')
+        for code, name in LANGUAGES:
+            self.language.addItem(name, code)
+        self.language.setCurrentIndex(
+            max(0, self.language.findData(st.value(S + 'lingua', '') or '')))
+        self.language.currentIndexChanged.connect(self._language_chosen)
+        lang_label.setBuddy(self.language)
+        lang_row.addStretch(1)
+        lang_row.addWidget(lang_label)
+        lang_row.addWidget(self.language)
+        cfg.addLayout(lang_row)
+
+        # --- 1. Artigos ------------------------------------------------
+        g1 = QGroupBox(tr('1. Artigos'))
+        f1 = _Form(g1)
+        self.folder = QgsFileWidget()
+        self.folder.setStorageMode(enum(QgsFileWidget, 'StorageMode', 'GetDirectory'))
+        self.folder.setDialogTitle(tr('Pasta com os artigos em PDF'))
+        self.folder.setFilePath(st.value(S + 'pasta', ''))
+        f1.addRow(tr('&Pasta com os PDFs:'), self.folder)
+        self.recursive = QCheckBox(tr('Incluir &subpastas'))
+        self.recursive.setChecked(st.value(S + 'subpastas', True, type=bool))
+        f1.addRow('', self.recursive)
+        self.pdf_count = QLabel('')
+        self.pdf_count.setWordWrap(True)
+        self.pdf_count.setAccessibleName(tr('PDFs encontrados na pasta'))
+        f1.addRow('', self.pdf_count)
+        cfg.addWidget(g1)
+
+        # --- 2. Identificação -----------------------------------------
+        g2 = QGroupBox(tr('2. Identificação dos artigos (OpenAlex)'))
+        f2 = _Form(g2)
+        self.use_oa = QCheckBox(tr('Consultar o &OpenAlex (precisa de Internet)'))
+        self.use_oa.setChecked(st.value(S + 'openalex', True, type=bool))
+        f2.addRow(self.use_oa)
+        f2.addRow(_hint(tr('Só são enviados o DOI, o título e, quando faltam, os nomes das '
+                        'instituições de cada artigo: os PDFs não saem do seu computador. '
+                           'Sem o OpenAlex não há autores nem instituições, e por isso não '
+                           'há mapa, só a análise temática.')))
+        key_row = QHBoxLayout()
+        self.api_key = QLineEdit(st.value(S + 'api_key', ''))
+        self.api_key.setEchoMode(enum(QLineEdit, 'EchoMode', 'Password'))
+        self.api_key.setPlaceholderText(tr('opcional, mas recomendada'))
+        self.api_key.setAccessibleName(tr('Chave da API do OpenAlex'))
+        self.show_key = QCheckBox(tr('Mostrar'))
+        self.show_key.setAccessibleName(tr('Mostrar a chave'))
+        self.show_key.toggled.connect(lambda on: self.api_key.setEchoMode(
+            enum(QLineEdit, 'EchoMode', 'Normal' if on else 'Password')))
+        key_row.addWidget(self.api_key, 1)
+        key_row.addWidget(self.show_key)
+        self.key_label = QLabel(tr('&Chave da API:'))
+        self.key_label.setBuddy(self.api_key)
+        f2.addRow(self.key_label, key_row)
+        self.key_hint = _hint(tr('Sem chave funciona, mas o limite diário de pedidos é baixo. '
+                              '<a href="%s">Criar uma chave gratuita</a>. A chave fica '
+                              'guardada no seu perfil do QGIS.') % SIGNUP_URL)
+        f2.addRow('', self.key_hint)
+        self.use_oa.toggled.connect(self._toggle_oa)
+        self._toggle_oa(self.use_oa.isChecked())
+        cfg.addWidget(g2)
+
+        # --- 3. Opções -------------------------------------------------
+        g3 = QGroupBox(tr('3. Opções'))
+        f3 = _Form(g3)
+        self.threshold = QDoubleSpinBox()
+        self.threshold.setRange(0.01, 0.95)
+        self.threshold.setSingleStep(0.05)
+        self.threshold.setDecimals(2)
+        self.threshold.setValue(float(st.value(S + 'limiar', 0.15)))
+        f3.addRow(tr('Semelhança &mínima:'), self.threshold)
+        f3.addRow('', _hint(tr('De 0 a 1 (por defeito %s). Um valor mais baixo cria mais '
+                            'ligações temáticas; um mais alto só liga artigos muito parecidos.')
+                            % decimal(0.15)))
+        self.top_k = QSpinBox()
+        self.top_k.setRange(0, 100)
+        self.top_k.setValue(int(st.value(S + 'top_k', 0)))
+        self.top_k.setSpecialValueText(tr('sem limite'))
+        f3.addRow(tr('Máx. &ligações por artigo:'), self.top_k)
+        self.min_weight = QDoubleSpinBox()
+        self.min_weight.setRange(0.0, 10.0)
+        self.min_weight.setSingleStep(0.05)
+        self.min_weight.setDecimals(2)
+        self.min_weight.setValue(float(st.value(S + 'peso_min', 0.2)))
+        f3.addRow(tr('Peso mínimo da ligação:'), self.min_weight)
+        f3.addRow('', _hint(tr('Por defeito %s. Um artigo com 2 instituições dá peso 1 ao '
+                            'par; com 10 instituições, cada par recebe 1/9. Assim, os '
+                            'grandes consórcios não enchem o mapa de linhas. Use 0 para '
+                            'ver todas as ligações.') % decimal(0.2)))
+        self.out_dir = QgsFileWidget()
+        self.out_dir.setStorageMode(enum(QgsFileWidget, 'StorageMode', 'GetDirectory'))
+        self.out_dir.setDialogTitle(tr('Pasta para gravar os resultados'))
+        self.out_dir.setFilePath(st.value(S + 'saida', ''))
+        f3.addRow(tr('Pasta de &resultados:'), self.out_dir)
+        f3.addRow('', _hint(tr('Opcional. Grava um GeoPackage, os grafos para o Gephi e '
+                            'tabelas CSV. Sem pasta, as camadas ficam só em memória e '
+                            'perdem-se quando fechar o QGIS.')))
+        cfg.addWidget(g3)
+
+        backends = available_backends()
+        txt = tr('Leitura de PDF: %s.') % ', '.join(tr(b) for b in backends)
+        if 'PyMuPDF' not in backends:
+            txt += ' ' + tr('Para detetar melhor os títulos, instale o PyMuPDF (ver README).')
+        cfg.addWidget(_hint(txt))
+        cfg.addStretch(1)
+        # Área com scroll: em ecrãs baixos (portáteis) nada fica cortado
+        self.cfg_scroll = QScrollArea()
+        self.cfg_scroll.setWidgetResizable(True)
+        self.cfg_scroll.setFrameShape(enum(QFrame, 'Shape', 'NoFrame'))
+        self.cfg_scroll.setWidget(self.cfg)
+        lay.addWidget(self.cfg_scroll, 1)
+
+        # --- Progresso e resultados ------------------------------------
+        self.run_box = QGroupBox(tr('Análise'))
+        rb = QVBoxLayout(self.run_box)
+        self.status = QLabel('')
+        self.status.setWordWrap(True)
+        self.status.setAccessibleName(tr('Estado da análise'))
+        rb.addWidget(self.status)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setAccessibleName(tr('Progresso da análise'))
+        rb.addWidget(self.progress)
+        self.summary = QLabel('')
+        self.summary.setWordWrap(True)
+        self.summary.setTextInteractionFlags(
+            enum(Qt, 'TextInteractionFlag', 'TextSelectableByMouse'))
+        rb.addWidget(self.summary)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels([tr('Estado'), tr('Ficheiro'), tr('Título'),
+                                              tr('Detalhe')])
+        self.table.setEditTriggers(enum(QAbstractItemView, 'EditTrigger', 'NoEditTriggers'))
+        self.table.setSelectionBehavior(enum(QAbstractItemView, 'SelectionBehavior', 'SelectRows'))
+        self.table.verticalHeader().setVisible(False)
+        self.table.setWordWrap(False)
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(enum(QHeaderView, 'ResizeMode', 'Interactive'))
+        hh.setStretchLastSection(True)
+        self.table.setMinimumHeight(120)
+        self.table.setAccessibleName(tr('Resultado de cada ficheiro'))
+        self.table.setToolTip(tr('Duplo clique ou Enter numa linha para abrir o PDF'))
+        # 'activated' cobre o duplo clique e a tecla Enter
+        self.table.activated.connect(lambda idx: self._open_pdf(idx.row(), idx.column()))
+        rb.addWidget(self.table)
+        self.log_toggle = QPushButton(tr('Mostrar registo detalhado'))
+        self.log_toggle.setCheckable(True)
+        self.log_toggle.toggled.connect(self._toggle_log)
+        rb.addWidget(self.log_toggle, 0, enum(Qt, 'AlignmentFlag', 'AlignLeft'))
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(2000)
+        self.log.setMinimumHeight(80)
+        self.log.setAccessibleName(tr('Registo detalhado'))
+        self.log.setVisible(False)
+        rb.addWidget(self.log)
+        rb.setStretchFactor(self.table, 3)
+        rb.setStretchFactor(self.log, 2)
+        rb.addStretch(1)  # mantém o conteúdo junto ao topo enquanto corre
+        self.run_box.setVisible(False)
+        lay.addWidget(self.run_box, 1)
+
+        # --- Botões ----------------------------------------------------
+        btns = QHBoxLayout()
+        self.error = QLabel('')
+        self.error.setWordWrap(True)
+        self.error.setStyleSheet('color: %s;' % ERR)
+        btns.addWidget(self.error, 1)
+        self.open_btn = QPushButton(tr('Abrir pasta de resultados'))
+        self.open_btn.clicked.connect(lambda: QDesktopServices.openUrl(
+            QUrl.fromLocalFile(self._out_dir)))
+        self.open_btn.setVisible(False)
+        btns.addWidget(self.open_btn)
+        self.new_btn = QPushButton(tr('Nova análise'))
+        self.new_btn.setToolTip(tr('Voltar às opções para correr de novo'))
+        self.new_btn.clicked.connect(self._back_to_config)
+        self.new_btn.setVisible(False)
+        btns.addWidget(self.new_btn)
+        self.cancel_btn = QPushButton(tr('Cancelar análise'))
+        self.cancel_btn.clicked.connect(self._cancel)
+        self.cancel_btn.setVisible(False)
+        btns.addWidget(self.cancel_btn)
+        self.run_btn = QPushButton(tr('Executar'))
+        self.run_btn.setDefault(True)
+        self.run_btn.clicked.connect(self._run)
+        btns.addWidget(self.run_btn)
+        self.close_btn = QPushButton(tr('Fechar'))
+        self.close_btn.clicked.connect(self.close)
+        btns.addWidget(self.close_btn)
+        lay.addLayout(btns)
+
+        # Espera que se acabe de escrever o caminho antes de percorrer a pasta
+        self._count_timer = QTimer(self)
+        self._count_timer.setSingleShot(True)
+        self._count_timer.setInterval(350)
+        self._count_timer.timeout.connect(self._update_count)
+        self.folder.fileChanged.connect(self._folder_edited)
+        self.recursive.toggled.connect(self._update_count)
+        self._update_count()
+        self._initial_size()
+
+    def _initial_size(self):
+        screen = self.screen() if hasattr(self, 'screen') else None
+        avail = screen.availableGeometry().height() if screen else 900
+        want = self.cfg.sizeHint().height() + 140
+        self.resize(700, int(min(want, avail * 0.9)))
+
+    # ------------------------------------------------------------------
+    def _toggle_oa(self, on):
+        for w in (self.api_key, self.show_key, self.key_label, self.key_hint):
+            w.setEnabled(on)
+
+    def _toggle_log(self, on):
+        self.log.setVisible(on)
+        self.log_toggle.setText(tr('Esconder registo detalhado') if on
+                                else tr('Mostrar registo detalhado'))
+
+    def _folder_edited(self, *args):
+        self.run_btn.setEnabled(False)
+        self._count_timer.start()
+
+    def _count_pdfs(self, path, budget=1.5):
+        """Conta os PDFs sem bloquear o QGIS em pastas enormes (ex.: C:\\).
+        Devolve (número, True se a contagem ficou completa)."""
+        n, end = 0, time.monotonic() + budget
+        for pdf in pipeline.iter_pdfs(path, self.recursive.isChecked()):
+            n += 1 if pdf else 0
+            if time.monotonic() > end:
+                return n, False
+        return n, True
+
+    def _update_count(self, *args):
+        self._count_timer.stop()
+        path = self.folder.filePath()
+        ok, error, msg = False, True, ''
+        if not path:
+            msg, error = tr('Escolha a pasta onde estão os artigos.'), False
+        elif not os.path.isdir(path):
+            msg = tr('Esta pasta não existe.')
+        else:
+            try:
+                n, complete = self._count_pdfs(path)
+            except OSError as e:
+                msg = tr('Não foi possível ler a pasta: %s') % e
+            else:
+                ok = n > 0 or not complete
+                error = not ok
+                if not complete:
+                    msg = tr('Pasta muito grande: %d PDFs encontrados até agora. A contagem '
+                             'termina durante a análise.') % n
+                elif n:
+                    msg = tn('%d PDF encontrado.', '%d PDFs encontrados.', n)
+                elif self.recursive.isChecked():
+                    msg = tr('Não há PDFs nesta pasta.')
+                else:
+                    msg = tr('Não há PDFs nesta pasta (experimente incluir as subpastas).')
+        self.pdf_count.setText(msg)
+        self.pdf_count.setStyleSheet('color: %s;' % ERR if error else '')
+        self.run_btn.setEnabled(ok and not self._running)
+        self.error.setText('')
+
+    def _run(self):
+        if self._count_timer.isActive():
+            return
+        p = self.params()
+        if p['out_dir'] and not os.path.isdir(p['out_dir']):
+            try:
+                os.makedirs(p['out_dir'])
+            except OSError as e:
+                self.error.setText(tr('Não foi possível criar a pasta de resultados: %s') % e)
+                return
+        self._save_settings(p)
+        self._out_dir = p['out_dir']
+        self.run_requested.emit(p)
+
+    def _language_chosen(self, index):
+        self._save_settings(self.params())
+        QgsSettings().setValue(S + 'lingua', self.language.itemData(index))
+        # A janela vai ser refeita: só depois de este sinal acabar
+        QTimer.singleShot(0, self.language_changed.emit)
+
+    def _save_settings(self, p):
+        st = QgsSettings()
+        st.setValue(S + 'pasta', p['folder'])
+        st.setValue(S + 'subpastas', p['recursive'])
+        st.setValue(S + 'openalex', p['use_openalex'])
+        st.setValue(S + 'api_key', self.api_key.text().strip())
+        st.setValue(S + 'limiar', p['threshold'])
+        st.setValue(S + 'top_k', p['top_k'])
+        st.setValue(S + 'peso_min', p['min_weight'])
+        st.setValue(S + 'saida', p['out_dir'])
+
+    def _cancel(self):
+        self.cancel_btn.setEnabled(False)
+        self.status.setText(tr('A cancelar…'))
+        self.cancel_requested.emit()
+
+    def _back_to_config(self):
+        self.cfg_scroll.setVisible(True)
+        self.run_box.setVisible(False)
+        self.new_btn.setVisible(False)
+        self.open_btn.setVisible(False)
+        self.run_btn.setVisible(True)
+        self._update_count()
+        self.run_btn.setFocus()
+
+    def _open_pdf(self, row, col):
+        item = self.table.item(row, 1)
+        path = item.data(enum(Qt, 'ItemDataRole', 'UserRole')) if item else None
+        if path and os.path.exists(path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    # --- Chamado pelo plugin ------------------------------------------
+    def is_running(self):
+        return self._running
+
+    def params(self):
+        return {'folder': self.folder.filePath(),
+                'recursive': self.recursive.isChecked(),
+                'use_openalex': self.use_oa.isChecked(),
+                'mailto': '',
+                'api_key': self.api_key.text().strip() if self.use_oa.isChecked() else '',
+                'threshold': self.threshold.value(),
+                'top_k': self.top_k.value(),
+                'min_weight': self.min_weight.value(),
+                'out_dir': self.out_dir.filePath().strip()}
+
+    def set_running(self):
+        self._running = True
+        self.cfg_scroll.setVisible(False)
+        self.run_box.setVisible(True)
+        self.progress.setValue(0)
+        self.progress.setVisible(True)
+        self.status.setText(tr('A iniciar…'))
+        self.summary.setText(tr('Pode fechar esta janela e continuar a usar o QGIS: a análise '
+                             'continua em segundo plano. Para a acompanhar, volte a abri-la '
+                             'pelo menu Vetor ▸ Scholar Atlas.'))
+        self.table.setRowCount(0)
+        self.table.setVisible(False)
+        self.log.clear()
+        self.run_btn.setVisible(False)
+        self.new_btn.setVisible(False)
+        self.open_btn.setVisible(False)
+        self.cancel_btn.setVisible(True)
+        self.cancel_btn.setEnabled(True)
+        self.error.setText('')
+
+    def set_progress(self, value):
+        self.progress.setValue(int(value))
+
+    def set_status(self, text):
+        self.status.setText(text)
+
+    def append_log(self, text):
+        self.log.appendPlainText(text)
+
+    def set_finished(self, ok, summary, files=None, out_dir='', error=False):
+        self._running = False
+        self.cancel_btn.setVisible(False)
+        self.new_btn.setVisible(True)
+        self.progress.setVisible(False)
+        if ok:
+            self.status.setText(tr('<b>Análise concluída.</b> As camadas foram adicionadas ao '
+                                'projeto, no grupo "Scholar Atlas".'))
+        elif error:
+            self.status.setText(tr('<b style="color:%s">A análise falhou.</b> '
+                                'Veja o registo detalhado abaixo.') % ERR)
+            self.log_toggle.setChecked(True)
+        else:
+            self.status.setText(tr('Análise cancelada. Nada foi adicionado ao projeto.'))
+        self.summary.setText(summary or '')
+        self.open_btn.setVisible(bool(ok and out_dir))
+        self._fill_table(files or [])
+        self.new_btn.setFocus()
+
+    def _fill_table(self, files):
+        role = enum(Qt, 'ItemDataRole', 'UserRole')
+        order = {s: k for k, s in enumerate(STATE_ORDER)}
+        files = sorted(files, key=lambda f: (order.get(f['estado'], 99), f['ficheiro']))
+        self.table.setRowCount(len(files))
+        for r, f in enumerate(files):
+            st = QTableWidgetItem(pipeline.state_text(f['estado']))
+            color = STATE_COLORS.get(f['estado'])
+            if color:
+                st.setForeground(QBrush(QColor(color)))
+            name = QTableWidgetItem(f['ficheiro'])
+            name.setData(role, f.get('caminho'))
+            name.setToolTip(f.get('caminho') or '')
+            title = QTableWidgetItem(f.get('titulo') or '')
+            title.setToolTip(f.get('titulo') or '')
+            det = QTableWidgetItem(f.get('detalhe') or '')
+            det.setToolTip(f.get('detalhe') or '')
+            for c, item in enumerate((st, name, title, det)):
+                self.table.setItem(r, c, item)
+        self.table.setVisible(bool(files))
+        self.table.resizeColumnsToContents()
+        for col, maxw in ((1, 200), (2, 280)):
+            if self.table.columnWidth(col) > maxw:
+                self.table.setColumnWidth(col, maxw)
