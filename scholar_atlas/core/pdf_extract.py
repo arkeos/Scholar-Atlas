@@ -4,8 +4,7 @@
 Tenta, por ordem, as bibliotecas disponíveis:
   1. PyMuPDF (fitz)  - melhor resultado (deteta o título pelo tamanho de letra)
   2. pypdf (incluído no plugin, em vendor/)
-  3. pdftotext (Poppler, linha de comandos)
-  4. leitura "crua" do PDF (descompressão dos streams) - último recurso,
+  3. leitura "crua" do PDF (descompressão dos streams) - último recurso,
      suficiente na maioria dos casos para encontrar o DOI.
 
 Este módulo não depende do QGIS, para poder ser testado isoladamente.
@@ -13,8 +12,6 @@ Este módulo não depende do QGIS, para poder ser testado isoladamente.
 import base64
 import os
 import re
-import shutil
-import subprocess
 import zlib
 
 from ..i18n import tr
@@ -130,11 +127,16 @@ def find_keywords(text):
 # Backends
 # --------------------------------------------------------------------------
 
-def _backend_fitz(path):
+def _fitz():
     try:
         import pymupdf as fitz  # PyMuPDF >= 1.24
     except ImportError:
         import fitz  # PyMuPDF (nome antigo)
+    return fitz
+
+
+def _backend_fitz(path):
+    fitz = _fitz()
     doc = fitz.open(path)
     try:
         meta = doc.metadata or {}
@@ -192,13 +194,11 @@ def _backend_pypdf(path):
         except Exception:
             pages.append('')
     meta = reader.metadata or {}
-    xmp = ''
     try:
         md = reader.trailer['/Root'].get('/Metadata')
-        if md is not None:
-            xmp = md.get_object().get_data().decode('utf-8', 'ignore')
+        xmp = '' if md is None else md.get_object().get_data().decode('utf-8', 'ignore')
     except Exception:
-        pass
+        xmp = ''
     return {'pages': pages, 'meta_title': _meta_str(meta, '/Title'),
             'meta_subject': _meta_str(meta, '/Subject'), 'xmp': xmp,
             'font_title': None}
@@ -218,24 +218,6 @@ def _meta_str(meta, key):
     if isinstance(v, bytes):
         v = v.decode('utf-8', 'ignore')
     return str(v)
-
-
-def _backend_pdftotext(path):
-    exe = shutil.which('pdftotext')
-    if not exe:
-        raise RuntimeError(tr('pdftotext não encontrado'))
-    kwargs = {}
-    if os.name == 'nt':
-        kwargs['creationflags'] = 0x08000000  # CREATE_NO_WINDOW
-    out = subprocess.run([exe, '-l', str(MAX_PAGES), '-enc', 'UTF-8', path, '-'],
-                         capture_output=True, timeout=60, **kwargs)
-    if out.returncode != 0:
-        raise RuntimeError(out.stderr.decode('utf-8', 'ignore'))
-    text = out.stdout.decode('utf-8', 'ignore')
-    pages = text.split('\f')
-    raw = _raw_streams(path)
-    return {'pages': pages, 'meta_title': raw['meta_title'], 'meta_subject': None,
-            'xmp': raw['xmp'], 'font_title': None}
 
 
 _STREAM_RE = re.compile(rb'stream\r?\n(.*?)\s*endstream', re.S)
@@ -266,16 +248,16 @@ def _decode_stream(body):
         try:
             candidates.append(base64.a85decode(stripped[:-2].replace(b'<~', b''),
                                                ignorechars=b' \t\r\n'))
-        except Exception:
-            pass
+        except ValueError:
+            pass  # não é ASCII85
     for c in reversed(candidates):
         for fn in (zlib.decompress, lambda b: zlib.decompressobj().decompress(b)):
             try:
                 out = fn(c)
                 if out:
                     return out
-            except Exception:
-                pass
+            except zlib.error:
+                pass  # não está comprimido assim
     return None
 
 
@@ -360,29 +342,22 @@ def _backend_raw(path):
 
 
 BACKENDS = [('PyMuPDF', _backend_fitz), ('pypdf', _backend_pypdf),
-            ('pdftotext', _backend_pdftotext), ('leitura direta', _backend_raw)]
+            ('leitura direta', _backend_raw)]
+
+
+def _available(name):
+    try:
+        if name == 'PyMuPDF':
+            _fitz()
+        elif name == 'pypdf':
+            _pdf_reader()
+    except Exception:  # noqa: BLE001 - uma biblioteca estragada é como se faltasse
+        return False
+    return True
 
 
 def available_backends():
-    names = []
-    for name, fn in BACKENDS:
-        if name == 'PyMuPDF':
-            try:
-                import pymupdf  # noqa: F401
-            except Exception:
-                try:
-                    import fitz  # noqa: F401
-                except Exception:
-                    continue
-        elif name == 'pypdf':
-            try:
-                _pdf_reader()
-            except Exception:
-                continue
-        elif name == 'pdftotext' and not shutil.which('pdftotext'):
-            continue
-        names.append(name)
-    return names
+    return [name for name, _ in BACKENDS if _available(name)]
 
 
 def extract_pdf(path):

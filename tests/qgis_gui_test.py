@@ -20,7 +20,7 @@ import xml.dom.minidom
 import zlib
 
 import qgis.utils
-from qgis.core import Qgis, QgsApplication, QgsProject, QgsSettings
+from qgis.core import Qgis, QgsApplication, QgsProject, QgsSettings, QgsTask
 from qgis.PyQt.QtCore import QT_VERSION_STR, QTimer
 
 NAME = 'scholar_atlas'
@@ -206,9 +206,29 @@ def test_install_and_start():
 
 def test_real_https_connection():
     openalex = module('core.openalex')
-    status, _ = openalex._urllib_fetch(openalex.BASE + '/institutions/I1?select=id')
-    say('      OpenAlex answered HTTP %s' % status)  # any answer proves TLS works
-    openalex._urllib_fetch = fake_openalex
+    fetch, answers = openalex._qgis_fetch, []
+
+    def ask(task):  # in the background, as in an analysis
+        for url in (openalex.BASE + '/works/doi:10.7717/peerj.4375?select=id,display_name',
+                    openalex.BASE + '/institutions/I1?select=id',
+                    'https://no-such-host.invalid/?api_key=SECRET'):
+            try:
+                answers.append(fetch(url))
+            except OSError as e:
+                answers.append(e)
+
+    task = QgsTask.fromFunction('test', ask)
+    QgsApplication.taskManager().addTask(task)
+    wait(lambda: len(answers) == 3, 'OpenAlex')
+    found, missing, unreachable = answers
+    say('      OpenAlex answered HTTP %s and %s' % (found[0], missing[0]))
+    # OpenAlex may refuse a shared address (429), but any answer proves HTTPS works
+    if found[0] == 200:
+        assert json.loads(found[1])['display_name'], found
+    assert missing[0] in (404, 429), missing
+    assert isinstance(unreachable, OSError), unreachable
+    assert 'SECRET' not in str(unreachable), unreachable
+    openalex._qgis_fetch = fake_openalex
 
 
 def test_pdf_readers():
@@ -331,7 +351,7 @@ def test_warnings_and_back_to_results():
 
     def failing(url, timeout=30):
         return (400, '') if 'falha.9' in url else fake_openalex(url, timeout)
-    openalex._urllib_fetch = failing
+    openalex._qgis_fetch = failing
     try:
         dlg = analyse()
         screenshot('warnings')
@@ -348,7 +368,7 @@ def test_warnings_and_back_to_results():
         assert dlg.table.isVisible() and dlg.table.rowCount() == 2
         assert not dlg.run_btn.isVisible() and not dlg.results_btn.isVisible()
     finally:
-        openalex._urllib_fetch = fake_openalex
+        openalex._qgis_fetch = fake_openalex
         State.pdfs, State.out = pdfs, out
         group = QgsProject.instance().layerTreeRoot().findGroup('Scholar Atlas (3)')
         if group is not None:

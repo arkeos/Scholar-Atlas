@@ -167,8 +167,8 @@ class ScholarAtlasPlugin(object):
     def unload(self):
         try:
             QgsApplication.messageLog().messageReceived.disconnect(self._on_log)
-        except Exception:  # noqa: BLE001
-            pass
+        except (TypeError, RuntimeError):
+            pass  # já estava desligado
         if self.task is not None:
             # A tarefa pode terminar depois de o plugin ser descarregado
             # (ex.: ao recarregar o plugin): desliga-a da janela e do plugin.
@@ -177,8 +177,8 @@ class ScholarAtlasPlugin(object):
             for sig in (task.progressChanged, task.statusChanged):
                 try:
                     sig.disconnect()
-                except Exception:  # noqa: BLE001
-                    pass
+                except (TypeError, RuntimeError):
+                    pass  # já estava desligado
             task.cancel()
             self.task = None
         if self.dlg is not None:

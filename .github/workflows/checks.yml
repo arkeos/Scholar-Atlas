@@ -1,6 +1,7 @@
-name: Windows
+name: Checks
 
-# Installs QGIS on Windows and uses the plugin in it (tests/qgis_gui_test.py)
+# Uses the plugin in QGIS on Windows (tests/qgis_gui_test.py) and runs the
+# security scan of plugins.qgis.org, which blocks a plugin with any finding
 on:
   pull_request:
   workflow_dispatch:
@@ -9,10 +10,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref }}
+  group: checks-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx run 'bandit~=1.9' -r scholar_atlas --quiet
+
   test:
     name: ${{ matrix.package }}
     # Windows machines are free for public repositories only

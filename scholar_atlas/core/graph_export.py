@@ -3,7 +3,7 @@
 import csv
 import os
 import re
-from xml.sax.saxutils import escape as _escape, quoteattr as _quoteattr
+from html import escape as _escape
 
 # Caracteres de controlo (vêm por vezes do texto dos PDFs) tornam o XML
 # inválido e o Gephi recusa abrir o ficheiro.
@@ -11,11 +11,15 @@ _XML_BAD = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]')
 
 
 def escape(v):
-    return _escape(_XML_BAD.sub(' ', v))
+    return _escape(_XML_BAD.sub(' ', v), quote=False)
 
 
 def quoteattr(v):
-    return _quoteattr(_XML_BAD.sub(' ', v))
+    text = _escape(_XML_BAD.sub(' ', v))
+    # Sem isto, as mudanças de linha de um atributo perdem-se ao ler o XML
+    for char, code in (('\n', '&#10;'), ('\r', '&#13;'), ('\t', '&#9;')):
+        text = text.replace(char, code)
+    return '"%s"' % text
 
 
 def _graphml(path, node_attrs, edge_attrs, nodes, edges):
