@@ -3,7 +3,7 @@
 
 Tenta, por ordem, as bibliotecas disponíveis:
   1. PyMuPDF (fitz)  - melhor resultado (deteta o título pelo tamanho de letra)
-  2. pypdf
+  2. pypdf (incluído no plugin, em vendor/)
   3. pdftotext (Poppler, linha de comandos)
   4. leitura "crua" do PDF (descompressão dos streams) - último recurso,
      suficiente na maioria dos casos para encontrar o DOI.
@@ -167,11 +167,21 @@ def _backend_fitz(path):
         doc.close()
 
 
-def _backend_pypdf(path):
+def _pdf_reader():
+    """PdfReader do pypdf incluído no plugin ou, se este não servir (precisa
+    de Python 3.10), do que estiver instalado. ImportError se não houver."""
     try:
-        from pypdf import PdfReader
-    except ImportError:
-        from PyPDF2 import PdfReader  # versões antigas
+        from ..vendor.pypdf import PdfReader
+    except Exception:  # noqa: BLE001 - num Python antigo pode nem compilar
+        try:
+            from pypdf import PdfReader
+        except ImportError:
+            from PyPDF2 import PdfReader  # versões antigas
+    return PdfReader
+
+
+def _backend_pypdf(path):
+    PdfReader = _pdf_reader()  # noqa: N806
     reader = PdfReader(path)
     pages = []
     for i, page in enumerate(reader.pages):
@@ -366,12 +376,9 @@ def available_backends():
                     continue
         elif name == 'pypdf':
             try:
-                import pypdf  # noqa: F401
+                _pdf_reader()
             except Exception:
-                try:
-                    import PyPDF2  # noqa: F401
-                except Exception:
-                    continue
+                continue
         elif name == 'pdftotext' and not shutil.which('pdftotext'):
             continue
         names.append(name)
