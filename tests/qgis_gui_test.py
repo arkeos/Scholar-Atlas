@@ -17,6 +17,7 @@ import time
 import traceback
 import urllib.parse
 import xml.dom.minidom
+import zlib
 
 import qgis.utils
 from qgis.core import Qgis, QgsApplication, QgsProject, QgsSettings
@@ -73,22 +74,30 @@ INSTITUTIONS = {
 }
 
 
-def make_pdf(path, lines):
-    text = 'BT /F1 12 Tf 60 780 Td ' + ' '.join('(%s) Tj 0 -20 Td' % s for s in lines) + ' ET'
+def make_pdf(path, lines, compress=False, image=b''):
+    """One-page PDF; image is unrelated binary data, as in PDFs with figures."""
+    # Like most articles, words are separated by an offset and not by a space
+    text = ('BT /F1 12 Tf 60 780 Td ' + ' '.join(
+        '[(%s)] TJ 0 -20 Td' % s.replace(' ', ')-333(') for s in lines) + ' ET').encode('ascii')
+    if compress:
+        text = zlib.compress(text)
     objects = ['<< /Type /Catalog /Pages 2 0 R >>',
                '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
                '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R '
                '/Resources << /Font << /F1 5 0 R >> >> >>',
-               '<< /Length %d >>\nstream\n%s\nendstream' % (len(text), text),
-               '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+               b'<< /Length %d %s>>\nstream\n%s\nendstream' % (
+                   len(text), b'/Filter /FlateDecode ' if compress else b'', text),
+               '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+               b'<< /Length %d >>\nstream\n%s\nendstream' % (len(image), image)]
     data, offsets = b'%PDF-1.4\n', []
     for n, obj in enumerate(objects, 1):
         offsets.append(len(data))
-        data += ('%d 0 obj\n%s\nendobj\n' % (n, obj)).encode('ascii')
+        obj = obj.encode('ascii') if isinstance(obj, str) else obj
+        data += b'%d 0 obj\n%s\nendobj\n' % (n, obj)
     xref = len(data)
-    data += b'xref\n0 6\n0000000000 65535 f \n'
+    data += b'xref\n0 7\n0000000000 65535 f \n'
     data += b''.join(b'%010d 00000 n \n' % o for o in offsets)
-    data += b'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % xref
+    data += b'trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % xref
     with open(path, 'wb') as fh:
         fh.write(data)
 
@@ -185,6 +194,26 @@ def test_real_https_connection():
     openalex._urllib_fetch = fake_openalex
 
 
+def test_pdf_reader():
+    """QGIS for Windows brings no PDF library, so articles are read by the
+    plugin's own reader. The other readers are left out here on every system."""
+    reader = module('core.pdf_extract')
+    say('      PDF readers in this QGIS: ' + ', '.join(reader.available_backends()))
+    reader.BACKENDS[:] = [b for b in reader.BACKENDS if b[0] == 'leitura direta']
+    os.makedirs(State.base)
+    title = 'Coastal flood risk mapping with satellite imagery'
+    path = os.path.join(State.base, 'reader.pdf')
+    figure = b'BT Tj ' + b'[(\x00\x81\xfe' * 60000
+    for compress, image in ((False, b''), (True, b''), (True, figure)):
+        make_pdf(path, [title, 'doi:10.1234/porto.1'], compress, image)
+        start = time.monotonic()
+        info = reader.extract_pdf(path)
+        seconds = time.monotonic() - start
+        assert info['doi'] == '10.1234/porto.1', info
+        assert info['titulo'] == title, info
+        assert seconds < 5, 'reading one PDF took %.0f s' % seconds
+
+
 def test_analysis():
     os.makedirs(os.path.join(State.pdfs, 'Sub pasta'))
     make_pdf(os.path.join(State.pdfs, 'Inundações costeiras.pdf'),
@@ -192,7 +221,8 @@ def test_analysis():
     make_pdf(os.path.join(State.pdfs, 'Sub pasta', 'Aléa côtier.PDF'),
              ['Satellite imagery for coastal flood hazard mapping', 'doi:10.1234/lyon.2'])
     make_pdf(os.path.join(State.pdfs, 'Água subterrânea – Évora.pdf'),
-             ['Groundwater quality in olive orchards of the Alentejo', 'doi:10.1234/evora.3'])
+             ['Groundwater quality in olive orchards of the Alentejo', 'doi:10.1234/evora.3'],
+             compress=True)
     with open(os.path.join(State.pdfs, 'danificado.pdf'), 'wb') as fh:
         fh.write(b'%PDF-1.4 nothing here')
     State.plugin.run()
@@ -296,8 +326,8 @@ def test_reload():
     assert qgis.utils.unloadPlugin(NAME), 'QGIS could not unload the plugin'
 
 
-TESTS = [test_install_and_start, test_real_https_connection, test_analysis, test_saved_files,
-         test_map_is_drawn, test_repeat_with_locked_files, test_cache, test_cancel,
+TESTS = [test_install_and_start, test_real_https_connection, test_pdf_reader, test_analysis,
+         test_saved_files, test_map_is_drawn, test_repeat_with_locked_files, test_cache, test_cancel,
          test_languages, test_reload]
 
 
