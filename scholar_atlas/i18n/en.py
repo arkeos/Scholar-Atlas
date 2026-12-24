@@ -313,8 +313,6 @@ STRINGS = {
         'Invalid response (not JSON) at %s',
     'PDF sem texto legível (digitalizado ou danificado)':
         'PDF with no readable text (scanned or damaged)',
-    'pdftotext não encontrado':
-        'pdftotext not found',
     'nenhum método de leitura disponível':
         'no reading method available',
     'análise do texto: %s':

@@ -10,14 +10,12 @@ import os
 import re
 import time
 import unicodedata
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from ..i18n import tr
 
 BASE = 'https://api.openalex.org'
-USER_AGENT = 'QGIS-ScholarAtlas/0.6.1'
+USER_AGENT = 'QGIS-ScholarAtlas/0.6.2'
 
 WORK_FIELDS = ('id,doi,display_name,publication_year,authorships,keywords,'
                'topics,concepts,abstract_inverted_index')
@@ -81,14 +79,28 @@ def abstract_from_index(inv):
     return ' '.join(w for _, w in pos)
 
 
-def _urllib_fetch(url, timeout=30):
-    req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT,
-                                               'Accept': 'application/json'})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, resp.read().decode('utf-8')
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode('utf-8', 'ignore')
+def _qgis_fetch(url, timeout=30):
+    """Pedido pela rede do QGIS, que respeita o proxy definido nas opções.
+    Devolve (código HTTP, texto) ou levanta OSError se não houver resposta."""
+    from qgis.core import QgsBlockingNetworkRequest
+    from qgis.PyQt.QtCore import QUrl
+    from qgis.PyQt.QtNetwork import QNetworkRequest
+
+    from ..layers import enum
+    req = QNetworkRequest(QUrl(url))
+    req.setRawHeader(b'User-Agent', USER_AGENT.encode('ascii'))
+    req.setRawHeader(b'Accept', b'application/json')
+    if hasattr(req, 'setTransferTimeout'):  # Qt 5.15 ou posterior
+        req.setTransferTimeout(timeout * 1000)
+    blocking = QgsBlockingNetworkRequest()
+    blocking.get(req, True)
+    reply = blocking.reply()
+    status = reply.attribute(enum(QNetworkRequest, 'Attribute', 'HttpStatusCodeAttribute'))
+    if status is None:
+        # A mensagem do Qt inclui o endereço e, com ele, a chave da API
+        message = blocking.errorMessage() or reply.errorString()
+        raise OSError(re.sub(r'api_key=[^&\s"]+', 'api_key=***', message))
+    return int(status), bytes(reply.content()).decode('utf-8', 'ignore')
 
 
 class OpenAlexClient(object):
@@ -97,7 +109,7 @@ class OpenAlexClient(object):
         self.mailto = (mailto or '').strip() or None
         self.api_key = (api_key or '').strip() or None
         self.cache_path = cache_path
-        self.fetch = fetch or _urllib_fetch
+        self.fetch = fetch or _qgis_fetch
         self.delay = delay
         self.retries = retries
         self.log = log or (lambda msg: None)

@@ -1,4 +1,4 @@
-# Scholar Atlas : extension QGIS (version 0.6.1)
+# Scholar Atlas : extension QGIS (version 0.6.2)
 
 *[Português](README.md) · [English](README.en.md)*
 
@@ -52,7 +52,7 @@ L'extension fonctionne sans rien installer. Si la bibliothèque **PyMuPDF** est 
 - **Windows (installateur OSGeo4W ou autonome) :** ouvrez l'*OSGeo4W Shell* et exécutez `python -m pip install pymupdf`.
 - **macOS / Linux :** utilisez le Python de QGIS (dans la console Python de QGIS : `import sys; print(sys.executable)`) et exécutez `<ce python> -m pip install pymupdf`.
 
-Sans PyMuPDF, l'extension essaie dans cet ordre `pypdf` (inclus dans l'extension), `pdftotext` (Poppler) et, en dernier recours, une lecture directe du PDF, qui suffit pour trouver le DOI de la plupart des articles. La fenêtre de l'extension indique les méthodes disponibles.
+Sans PyMuPDF, l'extension essaie dans cet ordre `pypdf` (inclus dans l'extension) et, en dernier recours, une lecture directe du PDF, qui suffit pour trouver le DOI de la plupart des articles. La fenêtre de l'extension indique les méthodes disponibles.
 
 ### Clé API d'OpenAlex (recommandée)
 
@@ -149,6 +149,12 @@ QGIS affiche le nom traduit. Dans les expressions, les filtres, les CSV et les G
 - Les descriptions des thèmes utilisent les mots des articles eux-mêmes et ne sont donc pas traduites.
 - Les communautés de Louvain dépendent du seuil de similarité. Avec peu d'articles, ou un seuil élevé, beaucoup d'articles restent « Sans liens thématiques ».
 - L'intermédiarité est calculée sur toutes les institutions. Dans des réseaux de milliers d'institutions, cette étape peut prendre quelques minutes.
+
+## Nouveautés de la version 0.6.2
+
+- Les requêtes à OpenAlex passent par le réseau de QGIS et respectent le proxy défini dans les options de QGIS.
+- L'extension n'exécute plus le programme externe `pdftotext` : la bibliothèque pypdf, incluse, fait ce travail.
+- Corrections internes demandées par l'analyse de sécurité du dépôt d'extensions QGIS.
 
 ## Nouveautés de la version 0.6.1
 

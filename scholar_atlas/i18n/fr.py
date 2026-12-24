@@ -318,8 +318,6 @@ STRINGS = {
         'Réponse invalide (pas du JSON) sur %s',
     'PDF sem texto legível (digitalizado ou danificado)':
         'PDF sans texte lisible (numérisé ou endommagé)',
-    'pdftotext não encontrado':
-        'pdftotext introuvable',
     'nenhum método de leitura disponível':
         'aucune méthode de lecture disponible',
     'análise do texto: %s':

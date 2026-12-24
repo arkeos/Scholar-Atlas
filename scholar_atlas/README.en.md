@@ -1,4 +1,4 @@
-# Scholar Atlas: QGIS plugin (version 0.6.1)
+# Scholar Atlas: QGIS plugin (version 0.6.2)
 
 *[Português](README.md) · [Français](README.fr.md)*
 
@@ -52,7 +52,7 @@ The plugin works without installing anything. If the **PyMuPDF** library is inst
 - **Windows (OSGeo4W or standalone installer):** open the *OSGeo4W Shell* and run `python -m pip install pymupdf`.
 - **macOS / Linux:** use the Python that QGIS uses (in the QGIS Python Console: `import sys; print(sys.executable)`) and run `<that python> -m pip install pymupdf`.
 
-Without PyMuPDF, the plugin tries, in this order, `pypdf` (included in the plugin), `pdftotext` (Poppler) and, as a last resort, a direct reading of the PDF, which is enough to find the DOI in most articles. The plugin window shows which methods are available.
+Without PyMuPDF, the plugin tries, in this order, `pypdf` (included in the plugin) and, as a last resort, a direct reading of the PDF, which is enough to find the DOI in most articles. The plugin window shows which methods are available.
 
 ### OpenAlex API key (recommended)
 
@@ -149,6 +149,12 @@ QGIS shows the translated name. In expressions, filters, CSV and GraphML, use th
 - Theme descriptions use words from the articles themselves, so they are not translated.
 - Louvain communities depend on the similarity threshold. With few articles, or a high threshold, many articles end up with "No thematic links".
 - Betweenness is computed over all institutions. In networks with thousands of institutions, this step can take a few minutes.
+
+## What is new in 0.6.2
+
+- Requests to OpenAlex go through the QGIS network and respect the proxy set in the QGIS options.
+- The plugin no longer runs the external program `pdftotext`: the included pypdf library does that work.
+- Internal fixes requested by the security scan of the QGIS plugin repository.
 
 ## What is new in 0.6.1
 
