@@ -1,4 +1,4 @@
-# Scholar Atlas: plugin QGIS (versão 0.5.3)
+# Scholar Atlas: plugin QGIS (versão 0.6.0)
 
 *[English](README.en.md) · [Français](README.fr.md)*
 
@@ -52,7 +52,7 @@ O plugin funciona sem instalar nada. Se a biblioteca **PyMuPDF** estiver instala
 - **Windows (instalador OSGeo4W ou standalone):** abra a *OSGeo4W Shell* e execute `python -m pip install pymupdf`.
 - **macOS / Linux:** use o Python do QGIS (Consola Python do QGIS: `import sys; print(sys.executable)`) e execute `<esse python> -m pip install pymupdf`.
 
-Sem o PyMuPDF, o plugin tenta por esta ordem o `pypdf`, o `pdftotext` (Poppler) e, em último caso, uma leitura direta do PDF. Esta última chega para encontrar o DOI na maioria dos artigos. A janela do plugin indica que métodos estão disponíveis.
+Sem o PyMuPDF, o plugin tenta por esta ordem o `pypdf` (incluído no plugin), o `pdftotext` (Poppler) e, em último caso, uma leitura direta do PDF. Esta última chega para encontrar o DOI na maioria dos artigos. A janela do plugin indica que métodos estão disponíveis.
 
 ### Chave da API do OpenAlex (recomendada)
 
@@ -140,6 +140,10 @@ Os mesmos atributos seguem para os ficheiros GraphML e CSV.
 - Um algoritmo no Processing, para usar no Modelador gráfico.
 - *Embeddings* multilingues para a semelhança temática.
 - Uma evolução temporal (por ano de publicação).
+
+## Versão 0.6.0
+
+- O plugin passa a incluir a biblioteca pypdf e lê mais PDFs sem instalar nada, por exemplo os que guardam o texto em código (frequentes no Word e no InDesign). Precisa de Python 3.10 ou posterior; em versões do QGIS com um Python mais antigo, continua a usar a leitura direta.
 
 ## Versão 0.5.3
 

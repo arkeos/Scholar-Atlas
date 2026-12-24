@@ -74,11 +74,27 @@ INSTITUTIONS = {
 }
 
 
-def make_pdf(path, lines, compress=False, image=b''):
-    """One-page PDF; image is unrelated binary data, as in PDFs with figures."""
+def make_pdf(path, lines, compress=False, image=b'', coded=False):
+    """One-page PDF. image is unrelated binary data, as in PDFs with figures;
+    coded writes glyph numbers instead of letters, as Word and InDesign do."""
     # Like most articles, words are separated by an offset and not by a space
     text = ('BT /F1 12 Tf 60 780 Td ' + ' '.join(
         '[(%s)] TJ 0 -20 Td' % s.replace(' ', ')-333(') for s in lines) + ' ET').encode('ascii')
+    font = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
+    cmap = b''
+    if coded:
+        # Glyph number = letter + 100, translated back by the ToUnicode table
+        text = ('BT /F1 12 Tf 60 780 Td ' + ' '.join(
+            '<%s> Tj 0 -20 Td' % ''.join('%04X' % (ord(c) + 100) for c in s)
+            for s in lines) + ' ET').encode('ascii')
+        font = ('<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /Identity-H '
+                '/DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Test '
+                '/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> '
+                '/DW 600 >>] /ToUnicode 7 0 R >>')
+        cmap = (b'/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n'
+                b'1 begincodespacerange <0000> <FFFF> endcodespacerange\n'
+                b'1 beginbfrange <0084> <00E2> <0020> endbfrange\n'
+                b'endcmap end end')
     if compress:
         text = zlib.compress(text)
     objects = ['<< /Type /Catalog /Pages 2 0 R >>',
@@ -87,17 +103,18 @@ def make_pdf(path, lines, compress=False, image=b''):
                '/Resources << /Font << /F1 5 0 R >> >> >>',
                b'<< /Length %d %s>>\nstream\n%s\nendstream' % (
                    len(text), b'/Filter /FlateDecode ' if compress else b'', text),
-               '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-               b'<< /Length %d >>\nstream\n%s\nendstream' % (len(image), image)]
+               font,
+               b'<< /Length %d >>\nstream\n%s\nendstream' % (len(image), image),
+               b'<< /Length %d >>\nstream\n%s\nendstream' % (len(cmap), cmap)]
     data, offsets = b'%PDF-1.4\n', []
     for n, obj in enumerate(objects, 1):
         offsets.append(len(data))
         obj = obj.encode('ascii') if isinstance(obj, str) else obj
         data += b'%d 0 obj\n%s\nendobj\n' % (n, obj)
     xref = len(data)
-    data += b'xref\n0 7\n0000000000 65535 f \n'
+    data += b'xref\n0 8\n0000000000 65535 f \n'
     data += b''.join(b'%010d 00000 n \n' % o for o in offsets)
-    data += b'trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % xref
+    data += b'trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % xref
     with open(path, 'wb') as fh:
         fh.write(data)
 
@@ -194,24 +211,33 @@ def test_real_https_connection():
     openalex._urllib_fetch = fake_openalex
 
 
-def test_pdf_reader():
-    """QGIS for Windows brings no PDF library, so articles are read by the
-    plugin's own reader. The other readers are left out here on every system."""
+def test_pdf_readers():
+    """QGIS for Windows brings no PDF library: articles are read by the pypdf
+    shipped with the plugin and, if that fails, by the plugin's own reader."""
     reader = module('core.pdf_extract')
+    all_readers = list(reader.BACKENDS)
     say('      PDF readers in this QGIS: ' + ', '.join(reader.available_backends()))
-    reader.BACKENDS[:] = [b for b in reader.BACKENDS if b[0] == 'leitura direta']
+    assert reader._pdf_reader().__module__.startswith(NAME + '.vendor.pypdf'), \
+        reader._pdf_reader().__module__
     os.makedirs(State.base)
     title = 'Coastal flood risk mapping with satellite imagery'
     path = os.path.join(State.base, 'reader.pdf')
     figure = b'BT Tj ' + b'[(\x00\x81\xfe' * 60000
-    for compress, image in ((False, b''), (True, b''), (True, figure)):
-        make_pdf(path, [title, 'doi:10.1234/porto.1'], compress, image)
-        start = time.monotonic()
-        info = reader.extract_pdf(path)
-        seconds = time.monotonic() - start
-        assert info['doi'] == '10.1234/porto.1', info
-        assert info['titulo'] == title, info
-        assert seconds < 5, 'reading one PDF took %.0f s' % seconds
+    own = 'leitura direta'
+    everywhere = [{}, {'compress': True}, {'compress': True, 'image': figure}]
+    for name, cases in ((own, everywhere),
+                        ('pypdf', everywhere + [{'compress': True, 'coded': True}])):
+        reader.BACKENDS[:] = [b for b in all_readers if b[0] == name]
+        for case in cases:
+            make_pdf(path, [title, 'doi:10.1234/porto.1'], **case)
+            start = time.monotonic()
+            info = reader.extract_pdf(path)
+            seconds = time.monotonic() - start
+            assert info['doi'] == '10.1234/porto.1', (name, info)
+            assert info['titulo'] == title, (name, info)
+            assert seconds < 5, '%s took %.0f s to read one PDF' % (name, seconds)
+    # From here on, the readers of a clean Windows installation on every system
+    reader.BACKENDS[:] = [b for b in all_readers if b[0] in ('pypdf', own)]
 
 
 def test_analysis():
@@ -219,7 +245,8 @@ def test_analysis():
     make_pdf(os.path.join(State.pdfs, 'Inundações costeiras.pdf'),
              ['Coastal flood risk mapping with satellite imagery', 'doi:10.1234/porto.1'])
     make_pdf(os.path.join(State.pdfs, 'Sub pasta', 'Aléa côtier.PDF'),
-             ['Satellite imagery for coastal flood hazard mapping', 'doi:10.1234/lyon.2'])
+             ['Satellite imagery for coastal flood hazard mapping', 'doi:10.1234/lyon.2'],
+             compress=True, coded=True)
     make_pdf(os.path.join(State.pdfs, 'Água subterrânea – Évora.pdf'),
              ['Groundwater quality in olive orchards of the Alentejo', 'doi:10.1234/evora.3'],
              compress=True)
@@ -326,7 +353,7 @@ def test_reload():
     assert qgis.utils.unloadPlugin(NAME), 'QGIS could not unload the plugin'
 
 
-TESTS = [test_install_and_start, test_real_https_connection, test_pdf_reader, test_analysis,
+TESTS = [test_install_and_start, test_real_https_connection, test_pdf_readers, test_analysis,
          test_saved_files, test_map_is_drawn, test_repeat_with_locked_files, test_cache, test_cancel,
          test_languages, test_reload]
 

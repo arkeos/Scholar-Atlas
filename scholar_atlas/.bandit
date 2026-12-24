@@ -1,0 +1,3 @@
+[bandit]
+# pypdf, a third-party library: see vendor/README.md
+exclude = vendor,*/vendor/*
