@@ -416,8 +416,6 @@ STRINGS = {
         '[%s] identifié par le titre (à vérifier)\u00a0: «\u00a0%s\u00a0»',
     'leitura direta':
         'lecture directe',
-    'Identificado, mas fora do mapa':
-        'Identifié, mais absent de la carte',
     'sem instituições conhecidas':
         'aucune institution connue',
     'não foi possível obter as coordenadas das instituições':
@@ -455,4 +453,14 @@ STRINGS = {
         '%d PDF n’a pas pu être lu.',
     '%d PDFs não puderam ser lidos.':
         '%d PDF n’ont pas pu être lus.',
+    'Fora do mapa':
+        'Absent de la carte',
+    'DOI com outro título: confirme':
+        'DOI avec un autre titre\u00a0: à vérifier',
+    'título no PDF: %s':
+        'titre dans le PDF\u00a0: %s',
+    'Ver resultados':
+        'Voir les résultats',
+    'Voltar aos resultados da última análise':
+        'Revenir aux résultats de la dernière analyse',
 }

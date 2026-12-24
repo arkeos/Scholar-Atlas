@@ -261,9 +261,11 @@ class ScholarAtlasPlugin(object):
             bar.pushMessage(TAG, tr('Erro ao criar as camadas. Veja os detalhes na janela do plugin.'),
                             level=enum(Qgis, 'MessageLevel', 'Critical'))
             return
-        summary = self._summary(r, task.unsaved)
+        problems, summary = self._summary(r, task.unsaved)
         no_map = self._cause(r.get('sem_mapa'))
-        self._finish_dialog(True, summary, files, task.params['out_dir'], no_map=no_map)
+        self._finish_dialog(True, summary, files, task.params['out_dir'], no_map=no_map,
+                            problems=problems)
+        summary = ' '.join(t for t in (problems, summary) if t)
         if no_map:
             summary = '%s %s %s' % (tr('Análise concluída, mas sem mapa.'), no_map, summary)
         log(tr('Concluído: %s') % summary)
@@ -292,6 +294,7 @@ class ScholarAtlasPlugin(object):
 
     @classmethod
     def _summary(cls, r, unsaved=0):
+        """(o que o utilizador tem de ver, resto do resumo)"""
         articles = tn('%d artigo analisado', '%d artigos analisados', r.get('artigos', 0))
         no_map = bool(r.get('sem_mapa'))
         if no_map:
@@ -317,21 +320,23 @@ class ScholarAtlasPlugin(object):
             parts.append(tn('%d ligação fraca, abaixo do peso mínimo, não foi incluída.',
                             '%d ligações fracas, abaixo do peso mínimo, não foram incluídas.',
                             r['ligacoes_filtradas']))
+        problems = []
         attention = r.get('atencao', 0)
         if attention:
-            parts.append(tn('%d ficheiro precisa de atenção (ver tabela).',
-                            '%d ficheiros precisam de atenção (ver tabela).', attention))
+            problems.append(tn('%d ficheiro precisa de atenção (ver tabela).',
+                               '%d ficheiros precisam de atenção (ver tabela).', attention))
         if r.get('erros_rede') and not no_map:
             if r.get('erro_openalex') in ('chave', 'limite'):
-                parts.append(cls._cause(r['erro_openalex']))
-            parts.append(tr('Houve erros de ligação ao OpenAlex: veja o registo detalhado.'))
+                problems.append(cls._cause(r['erro_openalex']))
+            problems.append(tr('Houve erros de ligação ao OpenAlex: veja o registo detalhado.'))
         if unsaved:
-            parts.append(tr('Alguns resultados não foram gravados: veja o registo detalhado.'))
-        return ' '.join(parts)
+            problems.append(tr('Alguns resultados não foram gravados: veja o registo detalhado.'))
+        return ' '.join(problems), ' '.join(parts)
 
-    def _finish_dialog(self, ok, summary, files, out_dir='', error=False, no_map=''):
+    def _finish_dialog(self, ok, summary, files, out_dir='', error=False, no_map='',
+                       problems=''):
         if self.dlg is not None:
-            self.dlg.set_finished(ok, summary, files, out_dir, error, no_map)
+            self.dlg.set_finished(ok, summary, files, out_dir, error, no_map, problems)
 
     def _zoom(self, lyr):
         if lyr.featureCount() == 0:

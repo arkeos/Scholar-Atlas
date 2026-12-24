@@ -411,8 +411,6 @@ STRINGS = {
         '[%s] identified by title (please check): "%s"',
     'leitura direta':
         'direct reading',
-    'Identificado, mas fora do mapa':
-        'Identified, but not on the map',
     'sem instituições conhecidas':
         'no known institutions',
     'não foi possível obter as coordenadas das instituições':
@@ -449,4 +447,14 @@ STRINGS = {
         '%d PDF could not be read.',
     '%d PDFs não puderam ser lidos.':
         '%d PDFs could not be read.',
+    'Fora do mapa':
+        'Not on the map',
+    'DOI com outro título: confirme':
+        'DOI has another title: please check',
+    'título no PDF: %s':
+        'title in the PDF: %s',
+    'Ver resultados':
+        'View results',
+    'Voltar aos resultados da última análise':
+        'Go back to the results of the last analysis',
 }

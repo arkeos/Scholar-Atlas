@@ -25,11 +25,12 @@ __all__ = ['Canceled', 'run', 'find_pdfs', 'iter_pdfs', 'state_text', 'great_cir
 # Códigos do estado de cada PDF (o texto mostrado vem de state_text)
 ST_DOI, ST_TITLE, ST_PDF_AFF, ST_NOT_FOUND = 'doi', 'titulo', 'afil_pdf', 'nao_encontrado'
 ST_UNREADABLE, ST_DUPLICATE, ST_TEXT_ONLY = 'ilegivel', 'duplicado', 'so_texto'
-ST_OFF_MAP = 'fora_mapa'
+ST_OFF_MAP, ST_MISMATCH, ST_NO_ANSWER = 'fora_mapa', 'titulo_diferente', 'sem_resposta'
 
-# Estados que o utilizador deve ver. ST_TEXT_ONLY só conta quando o OpenAlex
-# não respondeu: com o OpenAlex desligado é o resultado esperado.
-ATTENTION = {ST_TITLE, ST_PDF_AFF, ST_NOT_FOUND, ST_UNREADABLE, ST_OFF_MAP}
+# Estados que o utilizador deve ver. ST_TEXT_ONLY fica de fora: só acontece com
+# o OpenAlex desligado, e aí é o resultado esperado.
+ATTENTION = {ST_TITLE, ST_PDF_AFF, ST_NOT_FOUND, ST_UNREADABLE, ST_OFF_MAP, ST_MISMATCH,
+             ST_NO_ANSWER}
 
 
 def state_text(code):
@@ -40,7 +41,9 @@ def state_text(code):
             ST_UNREADABLE: tr('PDF ilegível'),
             ST_DUPLICATE: tr('Duplicado (ignorado)'),
             ST_TEXT_ONLY: tr('Só texto do PDF'),
-            ST_OFF_MAP: tr('Identificado, mas fora do mapa')}[code]
+            ST_OFF_MAP: tr('Fora do mapa'),
+            ST_MISMATCH: tr('DOI com outro título: confirme'),
+            ST_NO_ANSWER: tr('Sem resposta do OpenAlex')}[code]
 
 
 def _title_candidates(info, path):
@@ -52,6 +55,20 @@ def _title_candidates(info, path):
     if len(stem.split()) >= 4 and stem not in cands:
         cands.append(stem)
     return cands[:4]
+
+
+def _plain(text):
+    return ' '.join(re.findall(r'\w+', (text or '').lower()))
+
+
+def _title_in_pdf(title, info, path):
+    """True se o título do OpenAlex parece ser o deste PDF: está no início do
+    texto ou é parecido com um dos títulos possíveis. Os metadados trazem
+    muitas vezes um título que não é o do artigo, e por isso não bastam."""
+    plain = _plain(title)
+    if not plain or plain in _plain((info.get('texto') or '')[:800]):
+        return True
+    return any(title_similarity(c, title) >= 0.25 for c in _title_candidates(info, path))
 
 
 def _fill_affiliations(client, art, pdf_affs):
@@ -165,7 +182,7 @@ def _flag_off_map(articles, art_files, insts, geo_failed):
     """Assinala na tabela os artigos identificados que não chegam ao mapa e
     as instituições sem coordenadas dos que chegam só em parte."""
     for art, f in zip(articles, art_files):
-        if f['estado'] not in (ST_DOI, ST_TITLE, ST_PDF_AFF):
+        if f['estado'] not in (ST_DOI, ST_TITLE, ST_PDF_AFF, ST_MISMATCH):
             continue
         ids = {i['id'] for au in art['autores'] for i in au['instituicoes']}
         missing = sorted(insts[i]['nome'] or i for i in ids
@@ -178,7 +195,8 @@ def _flag_off_map(articles, art_files, insts, geo_failed):
             why = tr('sem coordenadas: %s') % ', '.join(missing)
         else:
             continue
-        f['detalhe'] = '%s; %s' % (f['detalhe'], why)
+        # A causa vem primeiro, para se ver mesmo com a coluna estreita
+        f['detalhe'] = '%s; %s' % (why, f['detalhe'])
         # Os que já pedem confirmação mantêm esse estado
         if len(missing) == len(ids) and f['estado'] == ST_DOI:
             f['estado'] = ST_OFF_MAP
@@ -361,6 +379,7 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
             stats['com_doi'] += 1
 
         work, failed = None, False
+        pdf_title = None  # título do PDF, se não corresponder ao do DOI
         if use_openalex:
             try:
                 if art['doi']:
@@ -369,11 +388,13 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
                             title_similarity(art['titulo'], work.get('display_name') or '') < 0.25:
                         # O DOI pode ser de outro artigo (ex.: citado na 1.ª página):
                         # confirma pelo título antes de aceitar.
+                        if not _title_in_pdf(work.get('display_name'), info, path):
+                            pdf_title = art['titulo']
                         alt = client.work_by_title(art['titulo'])
                         if alt:
                             log(tr('[%s] o DOI %s não corresponde ao título do PDF; usado o '
                                    'artigo encontrado pelo título') % (name, art['doi']))
-                            work, art['doi'] = alt, None
+                            work, art['doi'], pdf_title = alt, None, None
                         else:
                             log(tr('[%s] atenção: o título do OpenAlex ("%s") difere do '
                                    'título lido no PDF') % (name, work.get('display_name')))
@@ -393,6 +414,8 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
                     failures = 0
             except OpenAlexOffline:
                 failed = work is None
+                if work and art['fonte'] == 'pdf':
+                    art['fonte'] = 'doi' if art['doi'] else 'titulo'
             except OpenAlexError as e:
                 failed = work is None
                 log(tr('[%s] erro no OpenAlex: %s') % (name, e))
@@ -408,9 +431,12 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
             if oid in seen:
                 stats['duplicados'] += 1
                 log(tr('[%s] duplicado de %s, ignorado') % (name, articles[seen[oid]]['ficheiro']))
-                files.append({'ficheiro': name, 'caminho': path, 'estado': ST_DUPLICATE,
-                              'titulo': meta['titulo'],
-                              'detalhe': tr('Mesmo artigo que %s') % articles[seen[oid]]['ficheiro']})
+                same = tr('Mesmo artigo que %s') % articles[seen[oid]]['ficheiro']
+                if pdf_title:  # pode ser outro artigo, com o DOI errado
+                    same = '%s; %s' % (tr('título no PDF: %s') % pdf_title, same)
+                files.append({'ficheiro': name, 'caminho': path,
+                              'estado': ST_MISMATCH if pdf_title else ST_DUPLICATE,
+                              'titulo': meta['titulo'], 'detalhe': same})
                 continue
             seen[oid] = len(articles)
             art['openalex_id'] = oid
@@ -424,7 +450,10 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
             art['perfil_tematico'] = meta['perfil_tematico']
             art['autores'] = meta['autores']
             stats['por_doi' if art['fonte'] == 'doi' else 'por_titulo'] += 1
-            if art['fonte'] == 'doi':
+            if pdf_title:
+                st = ST_MISMATCH
+                det = '%s; %s' % (tr('título no PDF: %s') % pdf_title, art['doi'])
+            elif art['fonte'] == 'doi':
                 st, det = ST_DOI, art['doi']
             else:
                 st, det = ST_TITLE, tr('Encontrado por semelhança de título')
@@ -443,7 +472,7 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
                 st, det = ST_TEXT_ONLY, tr('OpenAlex desligado')
             elif failed:
                 # Não se sabe se o artigo existe no OpenAlex: não foi possível perguntar
-                st, det = ST_TEXT_ONLY, tr('Sem resposta do OpenAlex')
+                st, det = ST_NO_ANSWER, tr('Só entra na análise temática (sem mapa)')
             else:
                 st, det = ST_NOT_FOUND, tr('Só entra na análise temática (sem mapa)')
             files.append({'ficheiro': name, 'caminho': path, 'estado': st,
@@ -611,8 +640,7 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
     stats['comunidades_tematicas'] = len([c for c in labels if c])
 
     unreadable_n = len([f for f in files if f['estado'] == ST_UNREADABLE])
-    attention = len([f for f in files if f['estado'] in ATTENTION or
-                     (use_openalex and f['estado'] == ST_TEXT_ONLY)])
+    attention = len([f for f in files if f['estado'] in ATTENTION])
     located = {iid for iid, i in insts.items() if i['lat'] is not None and i['lon'] is not None}
     # Porque é que o mapa ficou vazio ('' se não ficou)
     if located:

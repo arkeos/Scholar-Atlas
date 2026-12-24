@@ -28,17 +28,19 @@ S = 'scholar_atlas/'
 SIGNUP_URL = 'https://openalex.org/signup'
 # Cada cor tem uma versão para fundos claros e outra para fundos escuros
 ERR = ('#b02a37', '#ff8a94')
-WARN = ('#9a6700', '#f0b840')
+WARN = ('#8a5a00', '#f0b840')
 GOOD = ('#1e7e34', '#6fd68a')
 MIN_CONTRAST = 4.5
 
 # Ordem da tabela: primeiro o que precisa de atenção.
-STATE_ORDER = [pipeline.ST_UNREADABLE, pipeline.ST_NOT_FOUND, pipeline.ST_OFF_MAP,
+STATE_ORDER = [pipeline.ST_UNREADABLE, pipeline.ST_MISMATCH, pipeline.ST_NOT_FOUND,
+               pipeline.ST_NO_ANSWER, pipeline.ST_OFF_MAP,
                pipeline.ST_TITLE, pipeline.ST_PDF_AFF, pipeline.ST_TEXT_ONLY,
                pipeline.ST_DUPLICATE, pipeline.ST_DOI]
 # A cor é só um reforço: o estado está sempre escrito por extenso.
 STATE_COLORS = {pipeline.ST_DOI: GOOD, pipeline.ST_TITLE: WARN,
                 pipeline.ST_PDF_AFF: WARN, pipeline.ST_OFF_MAP: WARN,
+                pipeline.ST_MISMATCH: WARN, pipeline.ST_NO_ANSWER: WARN,
                 pipeline.ST_NOT_FOUND: ERR, pipeline.ST_UNREADABLE: ERR}
 
 
@@ -130,6 +132,7 @@ class ScholarAtlasDialog(QDialog):
         self._out_dir = ''
         self._folder_error = False
         self._failed = False
+        self._can_open = False
         st = QgsSettings()
         lay = QVBoxLayout(self)
 
@@ -269,6 +272,13 @@ class ScholarAtlasDialog(QDialog):
         self.progress.setRange(0, 100)
         self.progress.setAccessibleName(tr('Progresso da análise'))
         rb.addWidget(self.progress)
+        self.problems = QLabel('')  # antes do resumo, para não passar despercebido
+        self.problems.setWordWrap(True)
+        bold = self.problems.font()
+        bold.setBold(True)
+        self.problems.setFont(bold)
+        self.problems.setVisible(False)
+        rb.addWidget(self.problems)
         self.summary = QLabel('')
         self.summary.setWordWrap(True)
         self.summary.setTextInteractionFlags(
@@ -317,6 +327,11 @@ class ScholarAtlasDialog(QDialog):
             QUrl.fromLocalFile(self._out_dir)))
         self.open_btn.setVisible(False)
         btns.addWidget(self.open_btn)
+        self.results_btn = QPushButton(tr('Ver resultados'))
+        self.results_btn.setToolTip(tr('Voltar aos resultados da última análise'))
+        self.results_btn.clicked.connect(self._show_results)
+        self.results_btn.setVisible(False)
+        btns.addWidget(self.results_btn)
         self.new_btn = QPushButton(tr('Nova análise'))
         self.new_btn.setToolTip(tr('Voltar às opções para correr de novo'))
         self.new_btn.clicked.connect(self._back_to_config)
@@ -354,7 +369,7 @@ class ScholarAtlasDialog(QDialog):
         screen = self.screen() if hasattr(self, 'screen') else None
         avail = screen.availableGeometry().height() if screen else 900
         want = self.cfg.sizeHint().height() + 140
-        self.resize(700, int(min(want, avail * 0.9)))
+        self.resize(780, int(min(want, avail * 0.9)))
 
     def showEvent(self, event):  # noqa: N802
         super().showEvent(event)
@@ -373,6 +388,9 @@ class ScholarAtlasDialog(QDialog):
             'color: %s;' % _readable(ERR, _background(self.pdf_count))
             if self._folder_error else '')
         self.error.setStyleSheet('color: %s;' % _readable(ERR, _background(self.error)))
+        self.problems.setStyleSheet(
+            'color: %s;' % _readable(WARN, _background(self.problems))
+            if self.problems.text() else '')
         if self._failed:
             self.status.setText(tr('<b style="color:%s">A análise falhou.</b> '
                                    'Veja o registo detalhado abaixo.')
@@ -481,9 +499,25 @@ class ScholarAtlasDialog(QDialog):
         self.run_box.setVisible(False)
         self.new_btn.setVisible(False)
         self.open_btn.setVisible(False)
+        self.results_btn.setVisible(self.table.rowCount() > 0)
         self.run_btn.setVisible(True)
         self._update_count()
         self.run_btn.setFocus()
+
+    def _show_results(self):
+        self.cfg_scroll.setVisible(False)
+        self.run_box.setVisible(True)
+        self.results_btn.setVisible(False)
+        self.run_btn.setVisible(False)
+        self.error.setText('')
+        self.new_btn.setVisible(True)
+        self.open_btn.setVisible(self._can_open)
+        self._focus_results()
+
+    def _focus_results(self):
+        """Na tabela, para que uma tecla não a esconda sem querer."""
+        self._fit_columns()
+        (self.table if self.table.rowCount() else self.new_btn).setFocus()
 
     def _open_pdf(self, row, col):
         item = self.table.item(row, 1)
@@ -519,8 +553,11 @@ class ScholarAtlasDialog(QDialog):
                              'pelo menu Vetor ▸ Scholar Atlas.'))
         self.table.setRowCount(0)
         self.table.setVisible(False)
+        self.problems.setText('')
+        self.problems.setVisible(False)
         self.log.clear()
         self.run_btn.setVisible(False)
+        self.results_btn.setVisible(False)
         self.new_btn.setVisible(False)
         self.open_btn.setVisible(False)
         self.cancel_btn.setVisible(True)
@@ -537,7 +574,7 @@ class ScholarAtlasDialog(QDialog):
         self.log.appendPlainText(text)
 
     def set_finished(self, ok, summary, files=None, out_dir='', error=False,
-                     no_map=''):
+                     no_map='', problems=''):
         self._running = False
         self._failed = bool(error and not ok)
         self.cancel_btn.setVisible(False)
@@ -556,10 +593,13 @@ class ScholarAtlasDialog(QDialog):
         else:
             self.status.setText(tr('Análise cancelada. Nada foi adicionado ao projeto.'))
         self.summary.setText(summary or '')
-        self.open_btn.setVisible(bool(ok and out_dir))
+        self.problems.setText(problems)
+        self.problems.setVisible(bool(problems))
+        self._can_open = bool(ok and out_dir)
+        self.open_btn.setVisible(self._can_open)
         self._fill_table(files or [])
         self._recolor()
-        self.new_btn.setFocus()
+        self._focus_results()
 
     def _fill_table(self, files):
         role = enum(Qt, 'ItemDataRole', 'UserRole')
@@ -569,6 +609,7 @@ class ScholarAtlasDialog(QDialog):
         for r, f in enumerate(files):
             st = QTableWidgetItem(pipeline.state_text(f['estado']))
             st.setData(role, f['estado'])  # a cor é aplicada em _recolor
+            st.setToolTip(st.text())
             name = QTableWidgetItem(f['ficheiro'])
             name.setData(role, f.get('caminho'))
             name.setToolTip(f.get('caminho') or '')
@@ -579,7 +620,23 @@ class ScholarAtlasDialog(QDialog):
             for c, item in enumerate((st, name, title, det)):
                 self.table.setItem(r, c, item)
         self.table.setVisible(bool(files))
+        self._fit_columns()
+
+    def _fit_columns(self):
+        """Reparte a largura de modo a que o detalhe, onde está a causa de cada
+        aviso, fique com pelo menos 35 % da tabela. O texto completo aparece ao
+        passar o rato."""
+        if not self.table.rowCount():
+            return
+        self.layout().activate()  # a largura da tabela pode ainda não estar feita
         self.table.resizeColumnsToContents()
-        for col, maxw in ((1, 200), (2, 280)):
-            if self.table.columnWidth(col) > maxw:
-                self.table.setColumnWidth(col, maxw)
+        total = self.table.viewport().width()
+        self.table.setColumnWidth(0, min(self.table.columnWidth(0), int(total * 0.3)))
+        self.table.setColumnWidth(1, min(self.table.columnWidth(1), int(total * 0.17)))
+        left = int(total * 0.65) - self.table.columnWidth(0) - self.table.columnWidth(1)
+        self.table.setColumnWidth(2, min(self.table.columnWidth(2), max(left, 60)))
+        # O detalhe ocupa o resto (última coluna, elástica)
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_columns()
