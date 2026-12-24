@@ -1,4 +1,4 @@
-# Scholar Atlas : extension QGIS (version 0.6.0)
+# Scholar Atlas : extension QGIS (version 0.6.1)
 
 *[Português](README.md) · [English](README.en.md)*
 
@@ -94,7 +94,7 @@ Chaque article demande environ 1 à 2 requêtes, plus 1 requête par tranche de 
 
 - **Avant l'exécution :** quand vous choisissez le dossier, la fenêtre indique combien de PDF elle a trouvés. Le bouton **Exécuter** n'est actif que si le dossier contient des PDF.
 - **Pendant l'analyse :** la fenêtre montre la barre de progression et l'étape en cours (par exemple, « Lecture de 4 sur 12 : article.pdf »). Le bouton **Annuler l'analyse** interrompt le traitement. Vous pouvez fermer la fenêtre et continuer à travailler dans QGIS, car l'analyse se poursuit en arrière-plan. Pour la suivre à nouveau, rouvrez la fenêtre depuis le menu.
-- **À la fin :** la fenêtre montre un résumé et un tableau avec l'état de chaque fichier. Les cas à vérifier apparaissent en premier : « PDF illisible », « Introuvable dans OpenAlex », « Identifié, mais absent de la carte » (sans institutions ou sans coordonnées) et « Identifié par le titre : à vérifier ». Si la carte est vide, la fenêtre indique pourquoi et que faire. Double-cliquez sur une ligne pour ouvrir le PDF. **Afficher le journal détaillé** montre tous les messages, et **Ouvrir le dossier des résultats** ouvre le dossier où les fichiers ont été enregistrés.
+- **À la fin :** la fenêtre montre un résumé et un tableau avec l'état de chaque fichier. Les cas à vérifier apparaissent en premier : « PDF illisible », « DOI avec un autre titre : à vérifier » (le DOI lu dans le PDF peut être celui d'un autre article), « Introuvable dans OpenAlex », « Pas de réponse d’OpenAlex », « Absent de la carte » (sans institutions ou sans coordonnées) et « Identifié par le titre : à vérifier ». Si la carte est vide, la fenêtre indique pourquoi et que faire. La colonne **Détail** commence par la cause. Double-cliquez sur une ligne pour ouvrir le PDF. Après avoir choisi **Nouvelle analyse**, le bouton **Voir les résultats** revient au dernier tableau. **Afficher le journal détaillé** montre tous les messages, et **Ouvrir le dossier des résultats** ouvre le dossier où les fichiers ont été enregistrés.
 - **Ce qui est envoyé :** seuls le DOI et le titre de chaque article (ou les titres possibles, y compris le nom du fichier) et, lorsqu'ils manquent, les noms des institutions lus dans le PDF ou dans OpenAlex sont envoyés à OpenAlex. Les PDF restent sur votre ordinateur. La clé API est conservée dans votre profil QGIS.
 
 ## Champs principaux
@@ -149,6 +149,13 @@ QGIS affiche le nom traduit. Dans les expressions, les filtres, les CSV et les G
 - Les descriptions des thèmes utilisent les mots des articles eux-mêmes et ne sont donc pas traduites.
 - Les communautés de Louvain dépendent du seuil de similarité. Avec peu d'articles, ou un seuil élevé, beaucoup d'articles restent « Sans liens thématiques ».
 - L'intermédiarité est calculée sur toutes les institutions. Dans des réseaux de milliers d'institutions, cette étape peut prendre quelques minutes.
+
+## Nouveautés de la version 0.6.1
+
+- Avertit lorsque le DOI lu dans le PDF correspond à un article portant un autre titre. Auparavant, l'article apparaissait comme correct et l'avertissement ne figurait que dans le journal.
+- Ce qui demande votre attention apparaît en premier, mis en évidence, et le tableau montre la cause de chaque avertissement.
+- Les articles sans réponse d'OpenAlex ont leur propre état, dans la couleur d'avertissement.
+- Nouveau bouton **Voir les résultats**, pour revenir à la dernière analyse.
 
 ## Nouveautés de la version 0.6.0
 

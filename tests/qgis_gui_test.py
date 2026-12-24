@@ -318,6 +318,43 @@ def test_repeat_with_locked_files():
     assert all(lyr.isValid() and lyr.featureCount() >= 0 for lyr in group_layers())
 
 
+def test_warnings_and_back_to_results():
+    """A DOI that belongs to another article, and an article OpenAlex cannot answer for."""
+    openalex = module('core.openalex')
+    pdfs, out = State.pdfs, State.out
+    State.pdfs, State.out = os.path.join(State.base, 'Avisos'), ''
+    os.makedirs(State.pdfs)
+    make_pdf(os.path.join(State.pdfs, 'outro.pdf'),
+             ['Urban heat islands in Mediterranean cities', 'doi:10.1234/lyon.2'])
+    make_pdf(os.path.join(State.pdfs, 'falha.pdf'),
+             ['Olive tree phenology under drought stress', 'doi:10.1234/falha.9'])
+
+    def failing(url, timeout=30):
+        return (400, '') if 'falha.9' in url else fake_openalex(url, timeout)
+    openalex._urllib_fetch = failing
+    try:
+        dlg = analyse()
+        screenshot('warnings')
+        rows = {dlg.table.item(r, 1).text(): r for r in range(dlg.table.rowCount())}
+        states = {f: dlg.table.item(r, 0).data(256) for f, r in rows.items()}
+        assert states == {'outro.pdf': 'titulo_diferente', 'falha.pdf': 'sem_resposta'}, states
+        assert 'Urban heat' in dlg.table.item(rows['outro.pdf'], 3).text()
+        assert dlg.problems.isVisible() and '2' in dlg.problems.text(), dlg.problems.text()
+        assert dlg.table.columnWidth(3) >= 0.3 * dlg.table.viewport().width()
+        assert not dlg.new_btn.hasFocus(), 'a key press would hide the results'
+        dlg.new_btn.click()
+        assert dlg.cfg_scroll.isVisible() and not dlg.table.isVisible()
+        dlg.results_btn.click()
+        assert dlg.table.isVisible() and dlg.table.rowCount() == 2
+        assert not dlg.run_btn.isVisible() and not dlg.results_btn.isVisible()
+    finally:
+        openalex._urllib_fetch = fake_openalex
+        State.pdfs, State.out = pdfs, out
+        group = QgsProject.instance().layerTreeRoot().findGroup('Scholar Atlas (3)')
+        if group is not None:
+            QgsProject.instance().layerTreeRoot().removeChildNode(group)
+
+
 def test_cache():
     path = os.path.join(QgsApplication.qgisSettingsDirPath(), NAME, 'cache_openalex.json')
     with open(path, encoding='utf-8') as fh:
@@ -354,8 +391,8 @@ def test_reload():
 
 
 TESTS = [test_install_and_start, test_real_https_connection, test_pdf_readers, test_analysis,
-         test_saved_files, test_map_is_drawn, test_repeat_with_locked_files, test_cache, test_cancel,
-         test_languages, test_reload]
+         test_saved_files, test_map_is_drawn, test_repeat_with_locked_files,
+         test_warnings_and_back_to_results, test_cache, test_cancel, test_languages, test_reload]
 
 
 def main():

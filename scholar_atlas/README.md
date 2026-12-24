@@ -1,4 +1,4 @@
-# Scholar Atlas: plugin QGIS (versão 0.6.0)
+# Scholar Atlas: plugin QGIS (versão 0.6.1)
 
 *[English](README.en.md) · [Français](README.fr.md)*
 
@@ -94,7 +94,7 @@ Cada artigo precisa de cerca de 1 a 2 pedidos, e há mais 1 pedido por cada 50 i
 
 - **Antes de executar:** ao escolher a pasta, a janela mostra logo quantos PDFs encontrou. O botão **Executar** só fica ativo quando a pasta tem PDFs.
 - **Durante a análise:** a janela mostra a barra de progresso e o passo atual (por exemplo, "A ler 4 de 12: artigo.pdf"). O botão **Cancelar análise** interrompe o processamento. Pode fechar a janela e continuar a trabalhar no QGIS, porque a análise continua em segundo plano. Para voltar a acompanhá-la, abra a janela outra vez pelo menu.
-- **No fim:** a janela mostra um resumo e uma tabela com o estado de cada ficheiro. No topo da tabela aparecem os casos que precisam de atenção: "PDF ilegível", "Não encontrado no OpenAlex", "Identificado, mas fora do mapa" (sem instituições ou sem coordenadas) e "Identificado pelo título: confirme". Se o mapa ficar vazio, a janela diz porquê e o que fazer. Faça duplo clique numa linha para abrir o PDF. O botão **Mostrar registo detalhado** mostra todas as mensagens, e o botão **Abrir pasta de resultados** abre a pasta onde os ficheiros foram gravados.
+- **No fim:** a janela mostra um resumo e uma tabela com o estado de cada ficheiro. No topo da tabela aparecem os casos que precisam de atenção: "PDF ilegível", "DOI com outro título: confirme" (o DOI lido no PDF pode ser de outro artigo), "Não encontrado no OpenAlex", "Sem resposta do OpenAlex", "Fora do mapa" (sem instituições ou sem coordenadas) e "Identificado pelo título: confirme". Se o mapa ficar vazio, a janela diz porquê e o que fazer. A coluna **Detalhe** começa pela causa. Faça duplo clique numa linha para abrir o PDF. Depois de escolher **Nova análise**, o botão **Ver resultados** volta à última tabela. O botão **Mostrar registo detalhado** mostra todas as mensagens, e o botão **Abrir pasta de resultados** abre a pasta onde os ficheiros foram gravados.
 - **O que é enviado:** para o OpenAlex seguem só o DOI e o título de cada artigo (ou os títulos possíveis, incluindo o nome do ficheiro) e, quando faltam, os nomes das instituições lidos no PDF ou no OpenAlex. Os PDFs ficam no seu computador. A chave da API fica guardada no seu perfil do QGIS.
 
 ## Campos principais
@@ -140,6 +140,13 @@ Os mesmos atributos seguem para os ficheiros GraphML e CSV.
 - Um algoritmo no Processing, para usar no Modelador gráfico.
 - *Embeddings* multilingues para a semelhança temática.
 - Uma evolução temporal (por ano de publicação).
+
+## Versão 0.6.1
+
+- Avisa quando o DOI lido no PDF corresponde a um artigo com outro título. Antes, o artigo aparecia como certo e o aviso só estava no registo.
+- O que precisa de atenção aparece primeiro, destacado, e a tabela mostra a causa de cada aviso.
+- Os artigos sem resposta do OpenAlex têm um estado próprio, com cor de aviso.
+- Novo botão **Ver resultados**, para voltar à última análise.
 
 ## Versão 0.6.0
 
