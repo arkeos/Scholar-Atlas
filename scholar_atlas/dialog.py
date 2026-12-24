@@ -9,7 +9,7 @@ import time
 
 from qgis.core import QgsSettings
 from qgis.gui import QgsFileWidget
-from qgis.PyQt.QtCore import Qt, QTimer, QUrl, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QPoint, QRect, Qt, QTimer, QUrl, pyqtSignal
 from qgis.PyQt.QtGui import QBrush, QColor, QDesktopServices
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                  QDoubleSpinBox,
@@ -26,16 +26,58 @@ from .layers import enum
 
 S = 'scholar_atlas/'
 SIGNUP_URL = 'https://openalex.org/signup'
-ERR = '#b02a37'
+# Cada cor tem uma versão para fundos claros e outra para fundos escuros
+ERR = ('#b02a37', '#ff8a94')
+WARN = ('#9a6700', '#f0b840')
+GOOD = ('#1e7e34', '#6fd68a')
+MIN_CONTRAST = 4.5
 
 # Ordem da tabela: primeiro o que precisa de atenção.
-STATE_ORDER = [pipeline.ST_UNREADABLE, pipeline.ST_NOT_FOUND, pipeline.ST_TITLE,
-               pipeline.ST_PDF_AFF, pipeline.ST_DUPLICATE, pipeline.ST_TEXT_ONLY,
-               pipeline.ST_DOI]
+STATE_ORDER = [pipeline.ST_UNREADABLE, pipeline.ST_NOT_FOUND, pipeline.ST_OFF_MAP,
+               pipeline.ST_TITLE, pipeline.ST_PDF_AFF, pipeline.ST_TEXT_ONLY,
+               pipeline.ST_DUPLICATE, pipeline.ST_DOI]
 # A cor é só um reforço: o estado está sempre escrito por extenso.
-STATE_COLORS = {pipeline.ST_DOI: '#1e7e34', pipeline.ST_TITLE: '#9a6700',
-                pipeline.ST_PDF_AFF: '#9a6700', pipeline.ST_NOT_FOUND: ERR,
-                pipeline.ST_UNREADABLE: ERR}
+STATE_COLORS = {pipeline.ST_DOI: GOOD, pipeline.ST_TITLE: WARN,
+                pipeline.ST_PDF_AFF: WARN, pipeline.ST_OFF_MAP: WARN,
+                pipeline.ST_NOT_FOUND: ERR, pipeline.ST_UNREADABLE: ERR}
+
+
+def _luminance(color):
+    def linear(v):
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    return (0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) +
+            0.0722 * linear(color.blueF()))
+
+
+def _contrast(a, b):
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _background(widget):
+    """Cor de fundo realmente desenhada (a mais frequente). Os temas do QGIS
+    são folhas de estilo e nem sempre coincidem com a paleta do Qt. Lê-se da
+    janela, porque os rótulos são transparentes."""
+    window = widget.window()
+    area = QRect(widget.mapTo(window, QPoint(0, 0)), widget.size())
+    image = window.grab(area).toImage()
+    counts = {}
+    for x in range(0, image.width(), 4):
+        for y in range(0, image.height(), 4):
+            rgb = image.pixel(x, y)
+            counts[rgb] = counts.get(rgb, 0) + 1
+    if not counts:
+        return widget.palette().color(widget.backgroundRole())
+    return QColor(max(counts, key=counts.get))
+
+
+def _readable(pair, background):
+    """Versão da cor que se lê bem sobre o fundo; em fundos de tom médio,
+    onde nenhuma serve, preto ou branco (o texto diz sempre o estado)."""
+    for name in pair:
+        if _contrast(QColor(name), background) >= MIN_CONTRAST:
+            return name
+    return max(('#000000', '#ffffff'), key=lambda n: _contrast(QColor(n), background))
 
 
 def _hint(text):
@@ -86,6 +128,8 @@ class ScholarAtlasDialog(QDialog):
         self.setMinimumWidth(640)
         self._running = False
         self._out_dir = ''
+        self._folder_error = False
+        self._failed = False
         st = QgsSettings()
         lay = QVBoxLayout(self)
 
@@ -267,7 +311,6 @@ class ScholarAtlasDialog(QDialog):
         btns = QHBoxLayout()
         self.error = QLabel('')
         self.error.setWordWrap(True)
-        self.error.setStyleSheet('color: %s;' % ERR)
         btns.addWidget(self.error, 1)
         self.open_btn = QPushButton(tr('Abrir pasta de resultados'))
         self.open_btn.clicked.connect(lambda: QDesktopServices.openUrl(
@@ -297,6 +340,11 @@ class ScholarAtlasDialog(QDialog):
         self._count_timer.setSingleShot(True)
         self._count_timer.setInterval(350)
         self._count_timer.timeout.connect(self._update_count)
+        # Volta a escolher as cores quando a janela abre ou o tema do QGIS muda
+        self._color_timer = QTimer(self)
+        self._color_timer.setSingleShot(True)
+        self._color_timer.setInterval(0)
+        self._color_timer.timeout.connect(self._recolor)
         self.folder.fileChanged.connect(self._folder_edited)
         self.recursive.toggled.connect(self._update_count)
         self._update_count()
@@ -307,6 +355,35 @@ class ScholarAtlasDialog(QDialog):
         avail = screen.availableGeometry().height() if screen else 900
         want = self.cfg.sizeHint().height() + 140
         self.resize(700, int(min(want, avail * 0.9)))
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
+        self._color_timer.start()
+
+    def changeEvent(self, event):  # noqa: N802
+        super().changeEvent(event)
+        if event.type() in (enum(QEvent, 'Type', 'PaletteChange'),
+                            enum(QEvent, 'Type', 'StyleChange')) and \
+                hasattr(self, '_color_timer'):
+            self._color_timer.start()
+
+    def _recolor(self):
+        """Aplica as cores de estado que se leem bem no tema atual."""
+        self.pdf_count.setStyleSheet(
+            'color: %s;' % _readable(ERR, _background(self.pdf_count))
+            if self._folder_error else '')
+        self.error.setStyleSheet('color: %s;' % _readable(ERR, _background(self.error)))
+        if self._failed:
+            self.status.setText(tr('<b style="color:%s">A análise falhou.</b> '
+                                   'Veja o registo detalhado abaixo.')
+                                % _readable(ERR, _background(self.status)))
+        if self.table.rowCount():
+            back = _background(self.table.viewport())
+            for r in range(self.table.rowCount()):
+                item = self.table.item(r, 0)
+                pair = STATE_COLORS.get(item.data(enum(Qt, 'ItemDataRole', 'UserRole')))
+                if pair:
+                    item.setForeground(QBrush(QColor(_readable(pair, back))))
 
     # ------------------------------------------------------------------
     def _toggle_oa(self, on):
@@ -358,7 +435,8 @@ class ScholarAtlasDialog(QDialog):
                 else:
                     msg = tr('Não há PDFs nesta pasta (experimente incluir as subpastas).')
         self.pdf_count.setText(msg)
-        self.pdf_count.setStyleSheet('color: %s;' % ERR if error else '')
+        self._folder_error = error
+        self._recolor()
         self.run_btn.setEnabled(ok and not self._running)
         self.error.setText('')
 
@@ -430,6 +508,7 @@ class ScholarAtlasDialog(QDialog):
 
     def set_running(self):
         self._running = True
+        self._failed = False
         self.cfg_scroll.setVisible(False)
         self.run_box.setVisible(True)
         self.progress.setValue(0)
@@ -457,23 +536,29 @@ class ScholarAtlasDialog(QDialog):
     def append_log(self, text):
         self.log.appendPlainText(text)
 
-    def set_finished(self, ok, summary, files=None, out_dir='', error=False):
+    def set_finished(self, ok, summary, files=None, out_dir='', error=False,
+                     no_map=''):
         self._running = False
+        self._failed = bool(error and not ok)
         self.cancel_btn.setVisible(False)
         self.new_btn.setVisible(True)
         self.progress.setVisible(False)
-        if ok:
+        if ok and no_map:
+            self.status.setText('<b>%s</b> %s' % (tr('Análise concluída, mas sem mapa.'),
+                                                  no_map))
+            summary = '%s %s' % (summary, tr('As tabelas dos artigos foram adicionadas ao '
+                                             'projeto, no grupo "Scholar Atlas".'))
+        elif ok:
             self.status.setText(tr('<b>Análise concluída.</b> As camadas foram adicionadas ao '
                                 'projeto, no grupo "Scholar Atlas".'))
         elif error:
-            self.status.setText(tr('<b style="color:%s">A análise falhou.</b> '
-                                'Veja o registo detalhado abaixo.') % ERR)
             self.log_toggle.setChecked(True)
         else:
             self.status.setText(tr('Análise cancelada. Nada foi adicionado ao projeto.'))
         self.summary.setText(summary or '')
         self.open_btn.setVisible(bool(ok and out_dir))
         self._fill_table(files or [])
+        self._recolor()
         self.new_btn.setFocus()
 
     def _fill_table(self, files):
@@ -483,9 +568,7 @@ class ScholarAtlasDialog(QDialog):
         self.table.setRowCount(len(files))
         for r, f in enumerate(files):
             st = QTableWidgetItem(pipeline.state_text(f['estado']))
-            color = STATE_COLORS.get(f['estado'])
-            if color:
-                st.setForeground(QBrush(QColor(color)))
+            st.setData(role, f['estado'])  # a cor é aplicada em _recolor
             name = QTableWidgetItem(f['ficheiro'])
             name.setData(role, f.get('caminho'))
             name.setToolTip(f.get('caminho') or '')

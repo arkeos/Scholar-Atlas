@@ -26,11 +26,13 @@ INST_FIELDS = 'id,display_name,display_name_alternatives,ror,country_code,type,g
 
 class OpenAlexError(Exception):
     """Erro de rede ou da API. fatal=True quando não vale a pena insistir
-    (chave recusada ou limite diário esgotado)."""
+    (chave recusada ou limite diário esgotado). kind diz a causa: 'rede',
+    'chave' ou 'limite'."""
 
-    def __init__(self, message, fatal=False):
+    def __init__(self, message, fatal=False, kind='rede'):
         super().__init__(message)
         self.fatal = fatal
+        self.kind = kind
 
 
 class Canceled(Exception):
@@ -176,10 +178,11 @@ class OpenAlexClient(object):
                 continue
             if status in (401, 403):
                 raise OpenAlexError(tr('O OpenAlex recusou o pedido (HTTP %s): confirme a '
-                                       'chave da API') % status, fatal=True)
+                                       'chave da API') % status, fatal=True, kind='chave')
             if status == 429:
                 raise OpenAlexError(tr('Limite de pedidos do OpenAlex esgotado (HTTP 429): '
-                                       'tente mais tarde ou use uma chave da API'), fatal=True)
+                                       'tente mais tarde ou use uma chave da API'),
+                                    fatal=True, kind='limite')
             raise OpenAlexError(tr('HTTP %s em %s') % (status, path))
         return None
 

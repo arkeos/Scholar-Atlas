@@ -1,4 +1,4 @@
-# Scholar Atlas: plugin QGIS (versão 0.5.1)
+# Scholar Atlas: plugin QGIS (versão 0.5.2)
 
 *[English](README.en.md) · [Français](README.fr.md)*
 
@@ -7,10 +7,10 @@ O plugin recebe uma pasta com artigos científicos em PDF e cria no QGIS:
 - **Instituições**: uma camada de pontos com as instituições dos autores, georreferenciadas.
   - O **tamanho** do ponto é proporcional ao número de artigos.
   - A **cor** indica a **comunidade temática** dominante da instituição. A legenda mostra o tema em palavras (por exemplo, "Tema 2: remote sensing, earth observation").
-- **Ligações entre instituições**: uma camada de **linhas curvas**. A cor indica o tipo de ligação:
-  - azul para **coautoria** (autores das duas instituições assinam o mesmo artigo);
-  - laranja para **semelhança temática** (artigos das duas instituições tratam temas parecidos);
-  - roxo quando há **ambas**.
+- **Ligações entre instituições**: uma camada de **linhas curvas**, em cinzento para não se confundirem com as cores dos temas. O traço indica o tipo de ligação:
+  - contínuo cinzento para **coautoria** (autores das duas instituições assinam o mesmo artigo);
+  - tracejado para **semelhança temática** (artigos das duas instituições tratam temas parecidos);
+  - contínuo quase preto quando há **ambas**.
 
   A **espessura** é proporcional ao `peso` da ligação, relativa à ligação mais forte. As ligações mais fortes são desenhadas por cima das outras.
 - **Artigos** e **Semelhança entre artigos**: duas tabelas sem geometria, com os metadados de cada artigo, a sua comunidade temática, a centralidade e os pares de artigos semelhantes.
@@ -94,7 +94,7 @@ Cada artigo precisa de cerca de 1 a 2 pedidos, e há mais 1 pedido por cada 50 i
 
 - **Antes de executar:** ao escolher a pasta, a janela mostra logo quantos PDFs encontrou. O botão **Executar** só fica ativo quando a pasta tem PDFs.
 - **Durante a análise:** a janela mostra a barra de progresso e o passo atual (por exemplo, "A ler 4 de 12: artigo.pdf"). O botão **Cancelar análise** interrompe o processamento. Pode fechar a janela e continuar a trabalhar no QGIS, porque a análise continua em segundo plano. Para voltar a acompanhá-la, abra a janela outra vez pelo menu.
-- **No fim:** a janela mostra um resumo e uma tabela com o estado de cada ficheiro. No topo da tabela aparecem os casos que precisam de atenção: "Não encontrado no OpenAlex", "Identificado pelo título: confirme" e "PDF ilegível". Faça duplo clique numa linha para abrir o PDF. O botão **Mostrar registo detalhado** mostra todas as mensagens, e o botão **Abrir pasta de resultados** abre a pasta onde os ficheiros foram gravados.
+- **No fim:** a janela mostra um resumo e uma tabela com o estado de cada ficheiro. No topo da tabela aparecem os casos que precisam de atenção: "PDF ilegível", "Não encontrado no OpenAlex", "Identificado, mas fora do mapa" (sem instituições ou sem coordenadas) e "Identificado pelo título: confirme". Se o mapa ficar vazio, a janela diz porquê e o que fazer. Faça duplo clique numa linha para abrir o PDF. O botão **Mostrar registo detalhado** mostra todas as mensagens, e o botão **Abrir pasta de resultados** abre a pasta onde os ficheiros foram gravados.
 - **O que é enviado:** para o OpenAlex seguem só o DOI e o título de cada artigo (ou os títulos possíveis, incluindo o nome do ficheiro) e, quando faltam, os nomes das instituições lidos no PDF ou no OpenAlex. Os PDFs ficam no seu computador. A chave da API fica guardada no seu perfil do QGIS.
 
 ## Campos principais
@@ -140,6 +140,13 @@ Os mesmos atributos seguem para os ficheiros GraphML e CSV.
 - Um algoritmo no Processing, para usar no Modelador gráfico.
 - *Embeddings* multilingues para a semelhança temática.
 - Uma evolução temporal (por ano de publicação).
+
+## Versão 0.5.2
+
+- Quando não há instituições para pôr no mapa, a janela diz "Análise concluída, mas sem mapa" e explica a causa (OpenAlex desligado, chave recusada, limite esgotado, falta de rede, PDFs ilegíveis).
+- Os PDFs ilegíveis deixam de contar como artigos analisados. Os artigos identificados que não chegam ao mapa têm um estado próprio, e as instituições sem coordenadas aparecem no resumo e na tabela.
+- As linhas do mapa passam a cinzento e distinguem-se pelo traço. As cores ficam reservadas para os temas.
+- As cores de erro e de estado adaptam-se aos temas escuros do QGIS.
 
 ## Versão 0.5.1
 

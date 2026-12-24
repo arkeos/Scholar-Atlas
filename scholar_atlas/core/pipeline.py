@@ -25,6 +25,11 @@ __all__ = ['Canceled', 'run', 'find_pdfs', 'iter_pdfs', 'state_text', 'great_cir
 # Códigos do estado de cada PDF (o texto mostrado vem de state_text)
 ST_DOI, ST_TITLE, ST_PDF_AFF, ST_NOT_FOUND = 'doi', 'titulo', 'afil_pdf', 'nao_encontrado'
 ST_UNREADABLE, ST_DUPLICATE, ST_TEXT_ONLY = 'ilegivel', 'duplicado', 'so_texto'
+ST_OFF_MAP = 'fora_mapa'
+
+# Estados que o utilizador deve ver. ST_TEXT_ONLY só conta quando o OpenAlex
+# não respondeu: com o OpenAlex desligado é o resultado esperado.
+ATTENTION = {ST_TITLE, ST_PDF_AFF, ST_NOT_FOUND, ST_UNREADABLE, ST_OFF_MAP}
 
 
 def state_text(code):
@@ -34,7 +39,8 @@ def state_text(code):
             ST_NOT_FOUND: tr('Não encontrado no OpenAlex'),
             ST_UNREADABLE: tr('PDF ilegível'),
             ST_DUPLICATE: tr('Duplicado (ignorado)'),
-            ST_TEXT_ONLY: tr('Só texto do PDF')}[code]
+            ST_TEXT_ONLY: tr('Só texto do PDF'),
+            ST_OFF_MAP: tr('Identificado, mas fora do mapa')}[code]
 
 
 def _title_candidates(info, path):
@@ -153,6 +159,29 @@ def _graph_metrics(articles, edges, vecs, insts, links, check=None):
         rec['tema'] = tema
         rec['tema_rotulo'] = labels[tema]
     return labels
+
+
+def _flag_off_map(articles, art_files, insts, geo_failed):
+    """Assinala na tabela os artigos identificados que não chegam ao mapa e
+    as instituições sem coordenadas dos que chegam só em parte."""
+    for art, f in zip(articles, art_files):
+        if f['estado'] not in (ST_DOI, ST_TITLE, ST_PDF_AFF):
+            continue
+        ids = {i['id'] for au in art['autores'] for i in au['instituicoes']}
+        missing = sorted(insts[i]['nome'] or i for i in ids
+                         if insts[i]['lat'] is None or insts[i]['lon'] is None)
+        if not ids:
+            why = tr('sem instituições conhecidas')
+        elif geo_failed:
+            why = tr('não foi possível obter as coordenadas das instituições')
+        elif missing:
+            why = tr('sem coordenadas: %s') % ', '.join(missing)
+        else:
+            continue
+        f['detalhe'] = '%s; %s' % (f['detalhe'], why)
+        # Os que já pedem confirmação mantêm esse estado
+        if len(missing) == len(ids) and f['estado'] == ST_DOI:
+            f['estado'] = ST_OFF_MAP
 
 
 def iter_pdfs(folder, recursive=True):
@@ -290,16 +319,20 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
              'so_pdf': 0, 'duplicados': 0, 'erros_leitura': 0, 'erros_rede': 0}
     articles = []
     files = []
+    art_files = []  # entrada de files correspondente a cada artigo
     seen = {}
     failures = 0  # erros seguidos do OpenAlex
+    error_kind = None  # causa a explicar: uma chave recusada diz mais do que a rede
 
     def network_error(e):
         """Conta o erro. Ao fim de 3 seguidos (ou logo, se a chave foi recusada
         ou o limite se esgotou) passa a usar só as respostas já em cache, para
         não esperar por cada um dos artigos restantes."""
-        nonlocal failures
+        nonlocal failures, error_kind
         stats['erros_rede'] += 1
         failures += 1
+        if e.fatal or error_kind is None:
+            error_kind = e.kind
         if e.fatal or failures >= 3:
             client.offline = True
             log(tr('O OpenAlex deixa de ser consultado nesta análise: os restantes '
@@ -444,12 +477,14 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
                 else:
                     f['detalhe'] += '; ' + tr('afiliações completadas pelo texto')
         articles.append(art)
+        art_files.append(files[-1])
 
     # 2) Instituições e coordenadas ------------------------------------
     check()
     progress(72)
     status(tr('A obter a localização das instituições'))
     insts = {}
+    geo_failed = False
     for idx, art in enumerate(articles):
         for au in art['autores']:
             for inst in au['instituicoes']:
@@ -475,11 +510,14 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
                 insts[iid]['ror'] = insts[iid]['ror'] or g.get('ror')
                 insts[iid]['pais'] = insts[iid]['pais'] or g.get('country_code')
         except OpenAlexError as e:
-            stats['erros_rede'] += 1
+            geo_failed = True
+            network_error(e)
             log(tr('Erro ao obter as coordenadas das instituições: %s') % e)
     sem_geo = [i for i in insts.values() if i['lat'] is None or i['lon'] is None]
     for i in sem_geo:
         log(tr('Instituição sem coordenadas: %s') % i['nome'])
+    if use_openalex:
+        _flag_off_map(articles, art_files, insts, geo_failed)
 
     # 3) Semelhança temática -------------------------------------------
     check()
@@ -572,7 +610,24 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
     labels = _graph_metrics(articles, edges, vecs, insts, link_list, check=check)
     stats['comunidades_tematicas'] = len([c for c in labels if c])
 
-    stats.update({'artigos': len(articles), 'instituicoes': len(insts),
+    unreadable_n = len([f for f in files if f['estado'] == ST_UNREADABLE])
+    attention = len([f for f in files if f['estado'] in ATTENTION or
+                     (use_openalex and f['estado'] == ST_TEXT_ONLY)])
+    located = {iid for iid, i in insts.items() if i['lat'] is not None and i['lon'] is not None}
+    # Porque é que o mapa ficou vazio ('' se não ficou)
+    if located:
+        reason = ''
+    elif unreadable_n == len(files):
+        reason = 'ilegiveis'
+    elif not use_openalex:
+        reason = 'desligado'
+    else:
+        reason = error_kind or 'sem_instituicoes'
+    stats.update({'artigos': len(articles) - unreadable_n, 'ilegiveis': unreadable_n,
+                  'atencao': attention, 'sem_mapa': reason, 'erro_openalex': error_kind,
+                  'ligacoes_mapa': len([l for l in link_list if l['origem'] in located and
+                                        l['destino'] in located]),
+                  'instituicoes': len(insts),
                   'instituicoes_sem_coord': len(sem_geo), 'pares_tematicos': len(edges),
                   'ligacoes': len(link_list), 'ligacoes_filtradas': filtered,
                   'pedidos_openalex': client.requests_made if client else 0})

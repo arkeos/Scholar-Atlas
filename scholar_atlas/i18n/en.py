@@ -411,4 +411,42 @@ STRINGS = {
         '[%s] identified by title (please check): "%s"',
     'leitura direta':
         'direct reading',
+    'Identificado, mas fora do mapa':
+        'Identified, but not on the map',
+    'sem instituições conhecidas':
+        'no known institutions',
+    'não foi possível obter as coordenadas das instituições':
+        'the coordinates of the institutions could not be obtained',
+    'sem coordenadas: %s':
+        'no coordinates: %s',
+    'Análise concluída, mas sem mapa.':
+        'Analysis complete, but there is no map.',
+    'As tabelas dos artigos foram adicionadas ao projeto, no grupo "Scholar Atlas".':
+        'The article tables were added to the project, in the group "Scholar Atlas".',
+    'O OpenAlex está desligado, e sem ele não há instituições para localizar. Para ter '
+    'mapa, ative-o e analise de novo.':
+        'OpenAlex is turned off, and without it there are no institutions to locate. To get a'
+        ' map, turn it on and run the analysis again.',
+    'O OpenAlex recusou o pedido. Confirme a chave da API e analise de novo.':
+        'OpenAlex refused the request. Check the API key and run the analysis again.',
+    'O limite diário de pedidos do OpenAlex esgotou-se. Tente mais tarde ou use uma chave'
+    ' da API.':
+        'The daily OpenAlex request limit has been reached. Try again later or use an API '
+        'key.',
+    'O OpenAlex não respondeu. Confirme a ligação à Internet e analise de novo.':
+        'OpenAlex did not respond. Check your Internet connection and run the analysis again.',
+    'Nenhum dos PDFs tem texto legível (digitalizados ou danificados).':
+        'None of the PDFs has readable text (scanned or damaged).',
+    'Não foram encontradas instituições com localização para estes artigos. Veja o '
+    'detalhe de cada ficheiro na tabela.':
+        'No institutions with a location were found for these articles. See the details of '
+        'each file in the table.',
+    '%d instituição sem coordenadas ficou fora do mapa.':
+        '%d institution without coordinates was left off the map.',
+    '%d instituições sem coordenadas ficaram fora do mapa.':
+        '%d institutions without coordinates were left off the map.',
+    '%d PDF não pôde ser lido.':
+        '%d PDF could not be read.',
+    '%d PDFs não puderam ser lidos.':
+        '%d PDFs could not be read.',
 }
