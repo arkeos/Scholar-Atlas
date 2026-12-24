@@ -1,0 +1,73 @@
+name: Windows
+
+# Installs QGIS on Windows and uses the plugin in it (tests/qgis_gui_test.py)
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.package }}
+    # Windows machines are free for public repositories only
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # OSGeo4W packages: qgis-ltr is the long-term release, qgis the latest one
+        package: [qgis-ltr, qgis]
+    env:
+      SCHOLAR_ATLAS_TEST_OUT: ${{ github.workspace }}\test-output
+      SCHOLAR_ATLAS_TEST_SOURCE: ${{ github.workspace }}\scholar_atlas
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install QGIS
+        shell: cmd
+        run: |
+          curl.exe -fsSL --retry 3 -o "%RUNNER_TEMP%\osgeo4w-setup.exe" https://download.osgeo.org/osgeo4w/v2/osgeo4w-setup.exe || exit /b 1
+          "%RUNNER_TEMP%\osgeo4w-setup.exe" --quiet-mode --advanced --autoaccept --site https://download.osgeo.org/osgeo4w/v2/x86_64/ --root C:\OSGeo4W --local-package-dir "%RUNNER_TEMP%\packages" --packages ${{ matrix.package }}
+          dir C:\OSGeo4W\bin\*qgis*
+          if not exist "C:\OSGeo4W\bin\${{ matrix.package }}.bat" exit /b 1
+
+      - name: Test the plugin in QGIS
+        shell: pwsh
+        run: |
+          # The .bat returns at once and QGIS keeps running, so wait for the last line of the report
+          & "C:\OSGeo4W\bin\${{ matrix.package }}.bat" --nologo --profiles-path "$env:RUNNER_TEMP\profiles" --code "$env:GITHUB_WORKSPACE\tests\qgis_gui_test.py"
+          $report = "$env:SCHOLAR_ATLAS_TEST_OUT\results.txt"
+          $end = (Get-Date).AddMinutes(10)
+          do {
+            Start-Sleep 3
+            $lines = if (Test-Path $report) { @(Get-Content $report -Encoding utf8) } else { @() }
+            $done = $lines.Count -and $lines[-1] -in 'PASSED', 'FAILED'
+          } until ($done -or (Get-Date) -gt $end)
+          $lines
+          if (-not $done) {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            New-Item -ItemType Directory -Force $env:SCHOLAR_ATLAS_TEST_OUT | Out-Null
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bitmap = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+            [System.Drawing.Graphics]::FromImage($bitmap).CopyFromScreen(0, 0, 0, 0, $bitmap.Size)
+            $bitmap.Save("$env:SCHOLAR_ATLAS_TEST_OUT\desktop.png")
+            Get-Process *qgis* | Format-Table Name, Id, MainWindowTitle
+            throw 'QGIS did not finish the test'
+          }
+          if ($lines[-1] -ne 'PASSED') { exit 1 }
+
+      - name: Keep the report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.package }}
+          path: |
+            test-output/results.txt
+            test-output/*.png

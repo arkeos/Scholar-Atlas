@@ -229,7 +229,11 @@ def _backend_pdftotext(path):
 
 
 _STREAM_RE = re.compile(rb'stream\r?\n(.*?)\s*endstream', re.S)
-_PDF_STR_RE = re.compile(rb'\(((?:\\.|[^\\)])*)\)')
+# Elementos de um conteúdo de página, lidos uma só vez e por ordem. Os limites
+# de tamanho evitam que dados sem fecho sejam percorridos vezes sem conta.
+_TOKEN_RE = re.compile(
+    rb'\((?P<text>(?:\\.|[^\\()]|\((?:\\.|[^\\()]){0,500}\)){0,4000})\)'
+    rb'|(?P<num>[-+]?(?:\d+\.?\d*|\.\d+))|(?P<op>[A-Za-z\'"][A-Za-z*]*)|[\[\]]', re.S)
 _INFO_TITLE_RE = re.compile(rb'/Title\s*\(((?:\\.|[^\\)])*)\)')
 
 
@@ -265,6 +269,56 @@ def _decode_stream(body):
     return None
 
 
+def _info_title(chunk):
+    """Título do documento. Os marcadores (índice) também têm /Title, mas são
+    capítulos: reconhecem-se por indicarem o nível acima (/Parent)."""
+    for m in _INFO_TITLE_RE.finditer(chunk):
+        start = max(chunk.rfind(b'<<', 0, m.start()), 0)
+        end = chunk.find(b'>>', m.end())
+        if b'/Parent' not in chunk[start:end if end > 0 else len(chunk)]:
+            return _pdf_unescape(m.group(1))
+    return None
+
+
+def _is_page_content(data):
+    """Distingue o texto das páginas de imagens e tipos de letra."""
+    if b'BT' not in data or not (b'Tj' in data or b'TJ' in data):
+        return False
+    sample = data[:4000]
+    odd = sum(1 for c in sample if c < 9 or 13 < c < 32 or c > 126)
+    return odd < 0.3 * len(sample)
+
+
+def _page_text(content):
+    """Texto de um conteúdo de página, com espaços entre palavras e linhas."""
+    out, line, numbers = [], [], []
+    pending = []  # textos à espera do operador que os mostra
+    for m in _TOKEN_RE.finditer(content):
+        kind = m.lastgroup
+        if kind == 'text':
+            pending.append(_pdf_unescape(m.group('text')))
+        elif kind == 'num':
+            value = float(m.group('num'))
+            numbers.append(value)
+            # Dentro de [...] TJ, um recuo grande é o espaço entre palavras
+            if pending and value < -180 and not pending[-1].endswith(' '):
+                pending.append(' ')
+        elif kind == 'op':
+            op = m.group('op')
+            if op in (b'Tj', b'TJ', b"'", b'"'):
+                line.append(''.join(pending))
+            elif op in (b'Td', b'TD') and len(numbers) >= 2 and numbers[-1] == 0:
+                if line and not line[-1].endswith(' '):
+                    line.append(' ')  # avança na mesma linha
+            elif op in (b'ET', b'T*', b'Td', b'TD', b'Tm') and line:
+                out.append(''.join(line).strip())
+                line = []
+            pending, numbers = [], []
+    if line:
+        out.append(''.join(line).strip())
+    return '\n'.join(t for t in out if t)
+
+
 def _raw_streams(path, max_bytes=60 * 1024 * 1024):
     """Leitura sem bibliotecas: descomprime streams FlateDecode e recolhe
     o texto das strings literais. Grosseiro, mas costuma bastar para o DOI."""
@@ -272,10 +326,8 @@ def _raw_streams(path, max_bytes=60 * 1024 * 1024):
         data = fh.read(max_bytes)
     chunks = [data]
     for m in _STREAM_RE.finditer(data):
-        body = m.group(1)
-        dec = _decode_stream(body)
-        if dec:
-            chunks.append(dec)
+        # Um stream que não se descomprime pode já estar em texto simples
+        chunks.append(_decode_stream(m.group(1)) or m.group(1))
     xmp = ''
     meta_title = None
     text_parts = []
@@ -285,23 +337,9 @@ def _raw_streams(path, max_bytes=60 * 1024 * 1024):
             e = c.find(b'</x:xmpmeta>', s)
             xmp = c[s:e + 12].decode('utf-8', 'ignore')
         if meta_title is None:
-            mt = _INFO_TITLE_RE.search(c)
-            if mt:
-                meta_title = _pdf_unescape(mt.group(1))
-        if c is not data and (b'Tj' in c or b'TJ' in c):
-            # Junta as strings de cada operador de texto
-            line = []
-            for tok in re.finditer(rb'\[(.*?)\]\s*TJ|\(((?:\\.|[^\\)])*)\)\s*Tj|(ET|T\*|Td|TD)', c, re.S):
-                if tok.group(1) is not None:
-                    line.append(''.join(_pdf_unescape(s) for s in _PDF_STR_RE.findall(tok.group(1))))
-                elif tok.group(2) is not None:
-                    line.append(_pdf_unescape(tok.group(2)))
-                else:
-                    if line:
-                        text_parts.append(''.join(line))
-                        line = []
-            if line:
-                text_parts.append(''.join(line))
+            meta_title = _info_title(c)
+        if c is not data and _is_page_content(c):
+            text_parts.append(_page_text(c))
     return {'xmp': xmp, 'meta_title': meta_title, 'text': '\n'.join(text_parts)}
 
 

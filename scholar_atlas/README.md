@@ -1,4 +1,4 @@
-# Scholar Atlas: plugin QGIS (versão 0.5.2)
+# Scholar Atlas: plugin QGIS (versão 0.5.3)
 
 *[English](README.en.md) · [Français](README.fr.md)*
 
@@ -140,6 +140,10 @@ Os mesmos atributos seguem para os ficheiros GraphML e CSV.
 - Um algoritmo no Processing, para usar no Modelador gráfico.
 - *Embeddings* multilingues para a semelhança temática.
 - Uma evolução temporal (por ano de publicação).
+
+## Versão 0.5.3
+
+- Leitura correta dos PDFs no QGIS para Windows, que não traz nenhuma biblioteca de PDF: as palavras mantêm os espaços, os PDFs sem compressão passam a ser lidos e os PDFs com figuras deixam de parar a análise.
 
 ## Versão 0.5.2
 

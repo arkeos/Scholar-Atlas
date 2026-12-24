@@ -1,4 +1,4 @@
-# Scholar Atlas : extension QGIS (version 0.5.2)
+# Scholar Atlas : extension QGIS (version 0.5.3)
 
 *[Português](README.md) · [English](README.en.md)*
 
@@ -149,6 +149,10 @@ QGIS affiche le nom traduit. Dans les expressions, les filtres, les CSV et les G
 - Les descriptions des thèmes utilisent les mots des articles eux-mêmes et ne sont donc pas traduites.
 - Les communautés de Louvain dépendent du seuil de similarité. Avec peu d'articles, ou un seuil élevé, beaucoup d'articles restent « Sans liens thématiques ».
 - L'intermédiarité est calculée sur toutes les institutions. Dans des réseaux de milliers d'institutions, cette étape peut prendre quelques minutes.
+
+## Nouveautés de la version 0.5.3
+
+- Lecture correcte des PDF dans QGIS pour Windows, qui ne fournit aucune bibliothèque PDF : les mots gardent leurs espaces, les PDF non compressés sont lus et les PDF avec figures ne bloquent plus l'analyse.
 
 ## Nouveautés de la version 0.5.2
 
