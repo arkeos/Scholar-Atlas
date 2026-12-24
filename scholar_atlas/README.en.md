@@ -1,4 +1,4 @@
-# Scholar Atlas: QGIS plugin (version 0.6.2)
+# Scholar Atlas: QGIS plugin (version 0.6.3)
 
 *[Português](README.md) · [Français](README.fr.md)*
 
@@ -149,6 +149,10 @@ QGIS shows the translated name. In expressions, filters, CSV and GraphML, use th
 - Theme descriptions use words from the articles themselves, so they are not translated.
 - Louvain communities depend on the similarity threshold. With few articles, or a high threshold, many articles end up with "No thematic links".
 - Betweenness is computed over all institutions. In networks with thousands of institutions, this step can take a few minutes.
+
+## What is new in 0.6.3
+
+- New icon: an open book, a map marker and two linked institutions.
 
 ## What is new in 0.6.2
 

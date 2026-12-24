@@ -15,7 +15,7 @@ import urllib.parse
 from ..i18n import tr
 
 BASE = 'https://api.openalex.org'
-USER_AGENT = 'QGIS-ScholarAtlas/0.6.2'
+USER_AGENT = 'QGIS-ScholarAtlas/0.6.3'
 
 WORK_FIELDS = ('id,doi,display_name,publication_year,authorships,keywords,'
                'topics,concepts,abstract_inverted_index')
