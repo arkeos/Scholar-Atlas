@@ -262,39 +262,76 @@ class ScholarAtlasPlugin(object):
                             level=enum(Qgis, 'MessageLevel', 'Critical'))
             return
         summary = self._summary(r, task.unsaved)
+        no_map = self._cause(r.get('sem_mapa'))
+        self._finish_dialog(True, summary, files, task.params['out_dir'], no_map=no_map)
+        if no_map:
+            summary = '%s %s %s' % (tr('Análise concluída, mas sem mapa.'), no_map, summary)
         log(tr('Concluído: %s') % summary)
-        self._finish_dialog(True, summary, files, task.params['out_dir'])
-        level = 'Warning' if r.get('erros_rede') or task.unsaved else 'Success'
+        level = 'Success'
+        if r.get('erros_rede') or task.unsaved or no_map:
+            level = 'Warning'
         bar.pushMessage(TAG, summary, level=enum(Qgis, 'MessageLevel', level), duration=15)
 
     @staticmethod
-    def _summary(r, unsaved=0):
-        parts = [tr('%s. No mapa: %s e %s.') % (
-            tn('%d artigo analisado', '%d artigos analisados', r.get('artigos', 0)),
-            tn('%d instituição', '%d instituições',
-               r.get('instituicoes', 0) - r.get('instituicoes_sem_coord', 0)),
-            tn('%d ligação', '%d ligações', r.get('ligacoes', 0)))]
-        if r.get('comunidades_tematicas'):
+    def _cause(code):
+        """Causa de um mapa vazio ou de respostas em falta, e o que fazer."""
+        return {
+            'desligado': tr('O OpenAlex está desligado, e sem ele não há instituições para '
+                            'localizar. Para ter mapa, ative-o e analise de novo.'),
+            'chave': tr('O OpenAlex recusou o pedido. Confirme a chave da API e analise de '
+                        'novo.'),
+            'limite': tr('O limite diário de pedidos do OpenAlex esgotou-se. Tente mais tarde '
+                         'ou use uma chave da API.'),
+            'rede': tr('O OpenAlex não respondeu. Confirme a ligação à Internet e analise de '
+                       'novo.'),
+            'ilegiveis': tr('Nenhum dos PDFs tem texto legível (digitalizados ou '
+                            'danificados).'),
+            'sem_instituicoes': tr('Não foram encontradas instituições com localização para '
+                                   'estes artigos. Veja o detalhe de cada ficheiro na tabela.'),
+        }.get(code, '')
+
+    @classmethod
+    def _summary(cls, r, unsaved=0):
+        articles = tn('%d artigo analisado', '%d artigos analisados', r.get('artigos', 0))
+        no_map = bool(r.get('sem_mapa'))
+        if no_map:
+            parts = [articles + '.']
+        else:
+            parts = [tr('%s. No mapa: %s e %s.') % (
+                articles,
+                tn('%d instituição', '%d instituições',
+                   r.get('instituicoes', 0) - r.get('instituicoes_sem_coord', 0)),
+                tn('%d ligação', '%d ligações', r.get('ligacoes_mapa', 0)))]
+            if r.get('instituicoes_sem_coord'):
+                parts.append(tn('%d instituição sem coordenadas ficou fora do mapa.',
+                                '%d instituições sem coordenadas ficaram fora do mapa.',
+                                r['instituicoes_sem_coord']))
+        if r.get('ilegiveis'):
+            parts.append(tn('%d PDF não pôde ser lido.', '%d PDFs não puderam ser lidos.',
+                            r['ilegiveis']))
+        if r.get('comunidades_tematicas') and not no_map:
             parts.append(tn('%d comunidade temática (cores dos pontos).',
                             '%d comunidades temáticas (cores dos pontos).',
                             r['comunidades_tematicas']))
-        if r.get('ligacoes_filtradas'):
+        if r.get('ligacoes_filtradas') and not no_map:
             parts.append(tn('%d ligação fraca, abaixo do peso mínimo, não foi incluída.',
                             '%d ligações fracas, abaixo do peso mínimo, não foram incluídas.',
                             r['ligacoes_filtradas']))
-        attention = r.get('por_titulo', 0) + r.get('so_pdf', 0)
+        attention = r.get('atencao', 0)
         if attention:
             parts.append(tn('%d ficheiro precisa de atenção (ver tabela).',
                             '%d ficheiros precisam de atenção (ver tabela).', attention))
-        if r.get('erros_rede'):
+        if r.get('erros_rede') and not no_map:
+            if r.get('erro_openalex') in ('chave', 'limite'):
+                parts.append(cls._cause(r['erro_openalex']))
             parts.append(tr('Houve erros de ligação ao OpenAlex: veja o registo detalhado.'))
         if unsaved:
             parts.append(tr('Alguns resultados não foram gravados: veja o registo detalhado.'))
         return ' '.join(parts)
 
-    def _finish_dialog(self, ok, summary, files, out_dir='', error=False):
+    def _finish_dialog(self, ok, summary, files, out_dir='', error=False, no_map=''):
         if self.dlg is not None:
-            self.dlg.set_finished(ok, summary, files, out_dir, error)
+            self.dlg.set_finished(ok, summary, files, out_dir, error, no_map)
 
     def _zoom(self, lyr):
         if lyr.featureCount() == 0:

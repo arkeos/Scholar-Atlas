@@ -1,4 +1,4 @@
-# Scholar Atlas : extension QGIS (version 0.5.1)
+# Scholar Atlas : extension QGIS (version 0.5.2)
 
 *[Português](README.md) · [English](README.en.md)*
 
@@ -7,10 +7,10 @@ L'extension reçoit un dossier d'articles scientifiques en PDF et crée dans QGI
 - **Institutions** : une couche de points avec les institutions des auteurs, géoréférencées.
   - La **taille** du point est proportionnelle au nombre d'articles.
   - La **couleur** indique la **communauté thématique** dominante de l'institution. La légende décrit le thème en mots (par exemple, « Thème 2 : remote sensing, earth observation »).
-- **Liens entre institutions** : une couche de **lignes courbes**. La couleur indique le type de lien :
-  - bleu pour la **copublication** (des auteurs des deux institutions signent le même article) ;
-  - orange pour la **similarité thématique** (des articles des deux institutions traitent de thèmes proches) ;
-  - violet quand il y a **les deux**.
+- **Liens entre institutions** : une couche de **lignes courbes**, en gris pour ne pas les confondre avec les couleurs des thèmes. Le trait indique le type de lien :
+  - continu gris pour la **copublication** (des auteurs des deux institutions signent le même article) ;
+  - tireté pour la **similarité thématique** (des articles des deux institutions traitent de thèmes proches) ;
+  - continu presque noir quand il y a **les deux**.
 
   L'**épaisseur** est proportionnelle au poids du lien, par rapport au lien le plus fort. Les liens les plus forts sont dessinés au-dessus des autres.
 - **Articles** et **Similarité entre articles** : deux tables sans géométrie, avec les métadonnées de chaque article, sa communauté thématique, sa centralité et les paires d'articles similaires.
@@ -94,7 +94,7 @@ Chaque article demande environ 1 à 2 requêtes, plus 1 requête par tranche de 
 
 - **Avant l'exécution :** quand vous choisissez le dossier, la fenêtre indique combien de PDF elle a trouvés. Le bouton **Exécuter** n'est actif que si le dossier contient des PDF.
 - **Pendant l'analyse :** la fenêtre montre la barre de progression et l'étape en cours (par exemple, « Lecture de 4 sur 12 : article.pdf »). Le bouton **Annuler l'analyse** interrompt le traitement. Vous pouvez fermer la fenêtre et continuer à travailler dans QGIS, car l'analyse se poursuit en arrière-plan. Pour la suivre à nouveau, rouvrez la fenêtre depuis le menu.
-- **À la fin :** la fenêtre montre un résumé et un tableau avec l'état de chaque fichier. Les cas à vérifier apparaissent en premier : « PDF illisible », « Introuvable dans OpenAlex » et « Identifié par le titre : à vérifier ». Double-cliquez sur une ligne pour ouvrir le PDF. **Afficher le journal détaillé** montre tous les messages, et **Ouvrir le dossier des résultats** ouvre le dossier où les fichiers ont été enregistrés.
+- **À la fin :** la fenêtre montre un résumé et un tableau avec l'état de chaque fichier. Les cas à vérifier apparaissent en premier : « PDF illisible », « Introuvable dans OpenAlex », « Identifié, mais absent de la carte » (sans institutions ou sans coordonnées) et « Identifié par le titre : à vérifier ». Si la carte est vide, la fenêtre indique pourquoi et que faire. Double-cliquez sur une ligne pour ouvrir le PDF. **Afficher le journal détaillé** montre tous les messages, et **Ouvrir le dossier des résultats** ouvre le dossier où les fichiers ont été enregistrés.
 - **Ce qui est envoyé :** seuls le DOI et le titre de chaque article (ou les titres possibles, y compris le nom du fichier) et, lorsqu'ils manquent, les noms des institutions lus dans le PDF ou dans OpenAlex sont envoyés à OpenAlex. Les PDF restent sur votre ordinateur. La clé API est conservée dans votre profil QGIS.
 
 ## Champs principaux
@@ -149,6 +149,13 @@ QGIS affiche le nom traduit. Dans les expressions, les filtres, les CSV et les G
 - Les descriptions des thèmes utilisent les mots des articles eux-mêmes et ne sont donc pas traduites.
 - Les communautés de Louvain dépendent du seuil de similarité. Avec peu d'articles, ou un seuil élevé, beaucoup d'articles restent « Sans liens thématiques ».
 - L'intermédiarité est calculée sur toutes les institutions. Dans des réseaux de milliers d'institutions, cette étape peut prendre quelques minutes.
+
+## Nouveautés de la version 0.5.2
+
+- Lorsqu'il n'y a pas d'institutions à placer sur la carte, la fenêtre affiche « Analyse terminée, mais sans carte » et en explique la cause (OpenAlex désactivé, clé refusée, limite atteinte, absence de réseau, PDF illisibles).
+- Les PDF illisibles ne comptent plus comme articles analysés. Les articles identifiés qui n'arrivent pas sur la carte ont leur propre état, et les institutions sans coordonnées figurent dans le résumé et dans le tableau.
+- Les lignes de la carte sont désormais grises et se distinguent par le trait. Les couleurs sont réservées aux thèmes.
+- Les couleurs d'erreur et d'état s'adaptent aux thèmes sombres de QGIS.
 
 ## Nouveautés de la version 0.5.1
 

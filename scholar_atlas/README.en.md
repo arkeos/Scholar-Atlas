@@ -1,4 +1,4 @@
-# Scholar Atlas: QGIS plugin (version 0.5.1)
+# Scholar Atlas: QGIS plugin (version 0.5.2)
 
 *[Português](README.md) · [Français](README.fr.md)*
 
@@ -7,10 +7,10 @@ The plugin takes a folder of scientific articles in PDF and creates in QGIS:
 - **Institutions**: a point layer with the authors' institutions, georeferenced.
   - The **size** of the point is proportional to the number of articles.
   - The **colour** shows the institution's dominant **thematic community**. The legend describes the theme in words (for example, "Theme 2: remote sensing, earth observation").
-- **Links between institutions**: a layer of **curved lines**. The colour shows the type of link:
-  - blue for **co-authorship** (authors from both institutions sign the same article);
-  - orange for **thematic similarity** (articles from the two institutions deal with similar themes);
-  - purple when there are **both**.
+- **Links between institutions**: a layer of **curved lines**, in grey so that they are not confused with the theme colours. The line style shows the type of link:
+  - solid grey for **co-authorship** (authors from both institutions sign the same article);
+  - dashed for **thematic similarity** (articles from the two institutions deal with similar themes);
+  - solid, almost black, when there are **both**.
 
   The **width** is proportional to the link's weight, relative to the strongest link. The strongest links are drawn on top.
 - **Articles** and **Similarity between articles**: two tables without geometry, with each article's metadata, thematic community and centrality, and the pairs of similar articles.
@@ -94,7 +94,7 @@ Each article needs about 1 to 2 requests, plus 1 request for every 50 institutio
 
 - **Before running:** when you choose the folder, the window shows how many PDFs it found. The **Run** button is enabled only when the folder has PDFs.
 - **During the analysis:** the window shows the progress bar and the current step (for example, "Reading 4 of 12: article.pdf"). The **Cancel analysis** button stops the processing. You can close the window and keep working in QGIS, because the analysis continues in the background. To follow it again, reopen the window from the menu.
-- **At the end:** the window shows a summary and a table with the status of each file. The cases that need attention come first: "Unreadable PDF", "Not found in OpenAlex" and "Identified by title: please check". Double-click a row to open the PDF. **Show detailed log** shows all messages, and **Open results folder** opens the folder where the files were saved.
+- **At the end:** the window shows a summary and a table with the status of each file. The cases that need attention come first: "Unreadable PDF", "Not found in OpenAlex", "Identified, but not on the map" (no institutions or no coordinates) and "Identified by title: please check". If the map is empty, the window says why and what to do. Double-click a row to open the PDF. **Show detailed log** shows all messages, and **Open results folder** opens the folder where the files were saved.
 - **What is sent:** only the DOI and title of each article (or the possible titles, including the file name) and, when they are missing, the names of the institutions read from the PDF or from OpenAlex go to OpenAlex. The PDFs stay on your computer. The API key is stored in your QGIS profile.
 
 ## Main fields
@@ -149,6 +149,13 @@ QGIS shows the translated name. In expressions, filters, CSV and GraphML, use th
 - Theme descriptions use words from the articles themselves, so they are not translated.
 - Louvain communities depend on the similarity threshold. With few articles, or a high threshold, many articles end up with "No thematic links".
 - Betweenness is computed over all institutions. In networks with thousands of institutions, this step can take a few minutes.
+
+## What is new in 0.5.2
+
+- When there are no institutions to put on the map, the window says "Analysis complete, but there is no map" and explains the cause (OpenAlex turned off, key refused, limit reached, no network, unreadable PDFs).
+- Unreadable PDFs no longer count as analysed articles. Identified articles that do not reach the map have their own status, and institutions without coordinates appear in the summary and in the table.
+- The lines on the map are now grey and told apart by line style. Colours are reserved for the themes.
+- Error and status colours adapt to the dark QGIS themes.
 
 ## What is new in 0.5.1
 

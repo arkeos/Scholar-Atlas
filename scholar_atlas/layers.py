@@ -206,12 +206,18 @@ def _style_points(lyr, labels):
 
 
 def _style_lines(lyr):
+    """A cor fica reservada para os temas dos pontos: as linhas são cinzentas
+    e distinguem-se pelo traço (contínuo = há coautoria) e pelo tom."""
     cats = []
-    for value, color, label in (('coautoria', '41,128,185', tr('Coautoria')),
-                                ('tematica', '243,156,18', tr('Semelhança temática')),
-                                ('ambas', '142,68,173', tr('Coautoria e temática'))):
-        sym = QgsLineSymbol.createSimple({'color': color + ',170', 'width': '0.4',
-                                          'capstyle': 'round'})
+    for value, color, dashed, label in (
+            ('coautoria', '125,125,125', False, tr('Coautoria')),
+            ('tematica', '125,125,125', True, tr('Semelhança temática')),
+            ('ambas', '35,35,35', False, tr('Coautoria e temática'))):
+        props = {'color': color + ',200', 'width': '0.4', 'capstyle': 'round'}
+        if dashed:
+            props.update({'capstyle': 'flat', 'use_custom_dash': '1', 'customdash': '2;1.4',
+                          'customdash_unit': 'MM'})
+        sym = QgsLineSymbol.createSimple(props)
         # Espessura proporcional ao peso, relativa à ligação mais forte
         sym.setDataDefinedWidth(QgsProperty.fromExpression(
             '0.25 + 2.2 * sqrt(coalesce("peso", 0) / maximum("peso"))'))

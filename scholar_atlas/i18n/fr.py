@@ -416,4 +416,43 @@ STRINGS = {
         '[%s] identifié par le titre (à vérifier)\u00a0: «\u00a0%s\u00a0»',
     'leitura direta':
         'lecture directe',
+    'Identificado, mas fora do mapa':
+        'Identifié, mais absent de la carte',
+    'sem instituições conhecidas':
+        'aucune institution connue',
+    'não foi possível obter as coordenadas das instituições':
+        'les coordonnées des institutions n’ont pas pu être obtenues',
+    'sem coordenadas: %s':
+        'sans coordonnées\u00a0: %s',
+    'Análise concluída, mas sem mapa.':
+        'Analyse terminée, mais sans carte.',
+    'As tabelas dos artigos foram adicionadas ao projeto, no grupo "Scholar Atlas".':
+        'Les tableaux des articles ont été ajoutés au projet, dans le groupe «\u00a0Scholar '
+        'Atlas\u00a0».',
+    'O OpenAlex está desligado, e sem ele não há instituições para localizar. Para ter '
+    'mapa, ative-o e analise de novo.':
+        'OpenAlex est désactivé et, sans lui, il n’y a pas d’institutions à localiser. Pour '
+        'obtenir une carte, activez-le et relancez l’analyse.',
+    'O OpenAlex recusou o pedido. Confirme a chave da API e analise de novo.':
+        'OpenAlex a refusé la requête. Vérifiez la clé API et relancez l’analyse.',
+    'O limite diário de pedidos do OpenAlex esgotou-se. Tente mais tarde ou use uma chave'
+    ' da API.':
+        'La limite quotidienne de requêtes d’OpenAlex est atteinte. Réessayez plus tard ou '
+        'utilisez une clé API.',
+    'O OpenAlex não respondeu. Confirme a ligação à Internet e analise de novo.':
+        'OpenAlex n’a pas répondu. Vérifiez la connexion Internet et relancez l’analyse.',
+    'Nenhum dos PDFs tem texto legível (digitalizados ou danificados).':
+        'Aucun des PDF ne contient de texte lisible (numérisés ou endommagés).',
+    'Não foram encontradas instituições com localização para estes artigos. Veja o '
+    'detalhe de cada ficheiro na tabela.':
+        'Aucune institution localisée n’a été trouvée pour ces articles. Voir le détail de '
+        'chaque fichier dans le tableau.',
+    '%d instituição sem coordenadas ficou fora do mapa.':
+        '%d institution sans coordonnées ne figure pas sur la carte.',
+    '%d instituições sem coordenadas ficaram fora do mapa.':
+        '%d institutions sans coordonnées ne figurent pas sur la carte.',
+    '%d PDF não pôde ser lido.':
+        '%d PDF n’a pas pu être lu.',
+    '%d PDFs não puderam ser lidos.':
+        '%d PDF n’ont pas pu être lus.',
 }
