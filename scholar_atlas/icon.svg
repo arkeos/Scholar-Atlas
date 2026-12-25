@@ -1,10 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect x="2" y="2" width="60" height="60" rx="10" fill="#f4f6f7"/>
-  <g stroke="#7f8c8d" stroke-width="2.5" fill="none" stroke-linecap="round">
-    <path d="M16 44 Q28 18 46 20"/><path d="M16 44 L44 48"/><path d="M46 20 L44 48"/><path d="M30 30 L44 48"/>
-  </g>
-  <g stroke="#fff" stroke-width="2">
-    <circle cx="16" cy="44" r="7" fill="#e74c3c"/><circle cx="46" cy="20" r="6" fill="#2980b9"/>
-    <circle cx="44" cy="48" r="5" fill="#8e44ad"/><circle cx="30" cy="30" r="4" fill="#f39c12"/>
-  </g>
+  <title>Scholar Atlas</title>
+  <rect x="2" y="2" width="60" height="60" rx="13" fill="#0b3c5d"/>
+  <path d="M32 43 C26 38 17 37 8 39 V54 C17 52 26 53 32 57 Z" fill="#ffffff"/>
+  <path d="M32 43 C38 38 47 37 56 39 V54 C47 52 38 53 32 57 Z" fill="#cfe3f1"/>
+  <path d="M13 28 Q14 13 32 13 Q50 13 51 28" fill="none" stroke="#ffffff" stroke-width="3"/>
+  <circle cx="13" cy="28" r="5.5" fill="#56b4e9" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="51" cy="28" r="5.5" fill="#2fc79a" stroke="#ffffff" stroke-width="2"/>
+  <path d="M32 47 C29 38 22.500 30 22.500 19.500 A9.500 9.500 0 0 1 41.500 19.500 C41.500 30 35 38 32 47 Z" fill="#f5a800" stroke="#0b3c5d" stroke-width="2.500" stroke-linejoin="round"/>
+  <circle cx="32" cy="19.500" r="3.800" fill="#ffffff"/>
 </svg>
