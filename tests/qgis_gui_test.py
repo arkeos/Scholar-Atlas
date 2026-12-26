@@ -329,13 +329,160 @@ def test_repeat_with_locked_files():
     finally:
         if handle is not None:
             ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(handle))
-    if handle is not None:
-        assert 'artigos.csv' in dlg.log.toPlainText(), 'the locked CSV was not reported'
+    assert os.path.exists(os.path.join(State.out, 'artigos_2.csv')), dlg.log.toPlainText()
+    assert '_2' in dlg.summary.text(), dlg.summary.text()
     second = group_layers(' (2)')
     assert len(second) == 4
     assert all(same_file(lyr, os.path.join(State.out, 'scholar_atlas_2.gpkg'))
                for lyr in second), [lyr.source() for lyr in second]
     assert all(lyr.isValid() and lyr.featureCount() >= 0 for lyr in group_layers())
+
+
+def test_earlier_results_are_kept():
+    """Also when the project that is open does not use them."""
+    project = QgsProject.instance()
+    root = project.layerTreeRoot()
+    project.removeMapLayers([lyr.id() for lyr in group_layers(' (2)')])
+    root.removeChildNode(root.findGroup('Scholar Atlas (2)'))
+    before = {}
+    for name in os.listdir(State.out):
+        if not name.endswith(('-wal', '-shm')):
+            with open(os.path.join(State.out, name), 'rb') as fh:
+                before[name] = fh.read()
+    analyse()
+    for name in ('scholar_atlas_2.gpkg', 'artigos.csv', 'artigos_2.csv',
+                 'grafo_artigos.graphml', 'grafo_instituicoes_2.graphml'):
+        with open(os.path.join(State.out, name), 'rb') as fh:
+            assert fh.read() == before[name], name + ' was changed'
+    assert all(same_file(lyr, os.path.join(State.out, 'scholar_atlas_3.gpkg'))
+               for lyr in group_layers(' (2)'))
+
+
+def test_rules():
+    """Rules that do not depend on the window."""
+    pipeline, openalex = module('core.pipeline'), module('core.openalex')
+    export, i18n = module('core.graph_export'), module('i18n')
+    folder = os.path.join(State.base, 'regras')
+    os.makedirs(folder)
+
+    # Unreadable PDFs are not compared by their file names
+    for name in ('scan_001.pdf', 'scan_002.pdf'):
+        with open(os.path.join(folder, name), 'wb') as fh:
+            fh.write(b'%PDF-1.4 nothing here')
+    result = pipeline.run(folder, use_openalex=False)
+    assert result['arestas'] == [], result['arestas']
+    assert result['resumo']['comunidades_tematicas'] == 0, result['resumo']
+
+    # A password is reported as such
+    writer = sys.modules[NAME + '.vendor.pypdf'].PdfWriter()
+    writer.add_blank_page(200, 200)
+    writer.encrypt('secret', algorithm='RC4-128')
+    path = os.path.join(folder, 'protected.pdf')
+    writer.write(path)
+    error = module('core.pdf_extract').extract_pdf(path)['erro']
+    assert error == i18n.tr('PDF protegido por palavra-passe'), error
+
+    # Similar articles stay linked when they have several institutions, and
+    # large consortia are still left out
+    def links(size, **options):
+        titles = ['coastal flood mapping satellite imagery lisbon',
+                  'coastal flood hazard satellite radar porto']
+
+        def fetch(url):
+            url = urllib.parse.unquote(url)
+            if '/works/doi:' in url:
+                n = int(url.split('doi:10.1234/')[1].split('?')[0])
+                return 200, json.dumps({
+                    'id': 'W%d' % n, 'display_name': titles[n], 'authorships': [
+                        {'author': {'id': 'A%d' % n}, 'institutions': [
+                            {'id': 'I%d' % (100 * n + k), 'display_name': 'x'}
+                            for k in range(size)]}]})
+            return 200, json.dumps({'results': []})
+
+        def extract(path):
+            n = int(os.path.basename(path)[0])
+            return {'doi': '10.1234/%d' % n, 'titulo': titles[n], 'texto': titles[n]}
+        pair = os.path.join(folder, 'pair')
+        os.makedirs(pair, exist_ok=True)
+        for n in range(2):
+            open(os.path.join(pair, '%d.pdf' % n), 'w').close()
+        client = openalex.OpenAlexClient(fetch=fetch, delay=0)
+        out = pipeline.run(pair, client=client, extractor=extract, **options)
+        return len([x for x in out['ligacoes'] if x['tipo'] == 'tematica'])
+    assert [links(n) for n in (1, 2, 5, 6)] == [1, 4, 25, 0]
+    assert links(6, min_weight=0) == 36
+
+    # What was not found is asked again after some days; what was found is not
+    cache, calls = os.path.join(folder, 'cache.json'), []
+
+    def fetch(url):
+        calls.append(url)
+        return (200, '{"id": "W1"}') if 'found' in url else (404, '')
+
+    def ask(days, answer=fetch):
+        real = openalex._today
+        openalex._today = lambda: real() + days
+        try:
+            client = openalex.OpenAlexClient(cache_path=cache, fetch=answer, delay=0, retries=0)
+            found = [client.work_by_doi('10.1234/' + d) for d in ('found', 'new')]
+            client.save_cache()
+        finally:
+            openalex._today = real
+        return found, len(calls)
+    assert ask(0) == ([{'id': 'W1'}, None], 2)
+    assert ask(6)[1] == 2 and ask(8)[1] == 3
+
+    def unreachable(url):
+        raise OSError('no network')
+    assert ask(30, unreachable) == ([{'id': 'W1'}, None], 3)
+
+    # Decimal comma for Excel in Portuguese and French
+    before = i18n.language()
+    try:
+        for code, text in (('pt', '0,25'), ('fr', '0,25'), ('en', '0.25')):
+            i18n.set_language(code)
+            path = os.path.join(folder, code + '.csv')
+            export._csv(path, ['a', 'b'], [['10.1/x', 0.25]])
+            with open(path, encoding='utf-8-sig') as fh:
+                assert fh.read().split() == ['a;b', '10.1/x;' + text], code
+    finally:
+        i18n.set_language(before)
+
+
+def test_keyboard_and_screen_readers():
+    from qgis.PyQt.QtCore import Qt
+    from qgis.PyQt.QtTest import QTest
+    enum = module('layers').enum
+    State.plugin.run()
+    dlg = State.plugin.dlg
+    if dlg.new_btn.isVisible():
+        dlg.new_btn.click()
+    dlg.activateWindow()
+    settle()
+    opened = []
+    dlg.key_hint.setOpenExternalLinks(False)
+    dlg.key_hint.linkActivated.connect(opened.append)
+    dlg.show_key.setFocus()
+    QTest.keyClick(dlg.show_key, enum(Qt, 'Key', 'Key_Tab'))  # to the text
+    QTest.keyClick(dlg.key_hint, enum(Qt, 'Key', 'Key_Tab'))  # to the link in it
+    QTest.keyClick(dlg.key_hint, enum(Qt, 'Key', 'Key_Return'))
+    assert opened == ['https://openalex.org/signup'], opened
+    for field in (dlg.folder.lineEdit(), dlg.out_dir.lineEdit(), dlg.threshold, dlg.top_k,
+                  dlg.min_weight, dlg.api_key):
+        assert field.accessibleName(), field
+    dlg.results_btn.click()
+    settle()
+    # The arrow keys show the full text of each row
+    dlg.table.setCurrentCell(0, 0)
+    first = dlg.detail.text()
+    QTest.keyClick(dlg.table, enum(Qt, 'Key', 'Key_Down'))
+    assert dlg.detail.isVisible() and dlg.detail.text() != first
+    assert dlg.table.item(1, 3).text() in dlg.detail.text(), dlg.detail.text()
+    # Widths chosen by the user survive a change of window size
+    dlg.table.setColumnWidth(1, 222)
+    dlg.resize(dlg.width() + 40, dlg.height())
+    settle()
+    assert dlg.table.columnWidth(1) == 222, dlg.table.columnWidth(1)
 
 
 def test_warnings_and_back_to_results():
@@ -383,13 +530,16 @@ def test_cache():
 
 def test_cancel():
     os.remove(os.path.join(QgsApplication.qgisSettingsDirPath(), NAME, 'cache_openalex.json'))
-    analyse(cancel=True)
+    dlg = analyse(cancel=True)
+    tr = module('i18n').tr
+    assert dlg.status.text() == tr('Análise cancelada. Nada foi adicionado ao projeto.')
     root = QgsProject.instance().layerTreeRoot()
     assert root.findGroup('Scholar Atlas (3)') is None, 'a cancelled analysis added layers'
 
 
 def test_languages():
-    texts = {}
+    analyse()
+    texts, summaries = {}, set()
     for code in ('pt', 'en', 'fr'):
         old = State.plugin.dlg
         old.language.setCurrentIndex(old.language.findData(code))
@@ -399,7 +549,21 @@ def test_languages():
         settle()
         texts[code] = State.plugin.dlg.run_btn.text()
         screenshot('dialog_' + code)
+        # The last results are still there, in the new language
+        State.plugin.dlg.results_btn.click()
+        assert State.plugin.dlg.table.rowCount() == 4
+        summaries.add(State.plugin.dlg.summary.text())
+        screenshot('results_' + code)
+        State.plugin.dlg.new_btn.click()
     assert len(set(texts.values())) == 3, texts
+    assert len(summaries) == 3, summaries
+
+
+def test_delete_stored_responses():
+    path = os.path.join(QgsApplication.qgisSettingsDirPath(), NAME, 'cache_openalex.json')
+    assert os.path.exists(path)
+    State.plugin.dlg.cache_btn.click()
+    assert not os.path.exists(path)
 
 
 def test_reload():
@@ -412,7 +576,9 @@ def test_reload():
 
 TESTS = [test_install_and_start, test_real_https_connection, test_pdf_readers, test_analysis,
          test_saved_files, test_map_is_drawn, test_repeat_with_locked_files,
-         test_warnings_and_back_to_results, test_cache, test_cancel, test_languages, test_reload]
+         test_earlier_results_are_kept, test_rules, test_keyboard_and_screen_readers,
+         test_warnings_and_back_to_results, test_cache, test_cancel, test_languages,
+         test_delete_stored_responses, test_reload]
 
 
 def main():

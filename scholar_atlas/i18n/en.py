@@ -20,16 +20,10 @@ STRINGS = {
         '%d thematic community (point colours).',
     '%d comunidades temáticas (cores dos pontos).':
         '%d thematic communities (point colours).',
-    '%d ligação fraca, abaixo do peso mínimo, não foi incluída.':
-        '%d weak link, below the minimum weight, was left out.',
-    '%d ligações fracas, abaixo do peso mínimo, não foram incluídas.':
-        '%d weak links, below the minimum weight, were left out.',
     '%d ficheiro precisa de atenção (ver tabela).':
         '%d file needs attention (see table).',
     '%d ficheiros precisam de atenção (ver tabela).':
         '%d files need attention (see table).',
-    'Houve erros de ligação ao OpenAlex: veja o registo detalhado.':
-        'There were errors connecting to OpenAlex: see the detailed log.',
     'Alguns resultados não foram gravados: veja o registo detalhado.':
         'Some results were not saved: see the detailed log.',
     'A gravar os resultados':
@@ -100,8 +94,6 @@ STRINGS = {
         'no limit',
     'Máx. &ligações por artigo:':
         'Max. &links per article:',
-    'Peso mínimo da ligação:':
-        'Minimum link weight:',
     'Pasta para gravar os resultados':
         'Folder for saving the results',
     'Pasta de &resultados:':
@@ -182,12 +174,6 @@ STRINGS = {
     'mais alto só liga artigos muito parecidos.':
         'From 0 to 1 (default %s). A lower value creates more thematic links; a higher '
         'one links only very similar articles.',
-    'Por defeito %s. Um artigo com 2 instituições dá peso 1 ao par; com 10 '
-    'instituições, cada par recebe 1/9. Assim, os grandes consórcios não enchem o '
-    'mapa de linhas. Use 0 para ver todas as ligações.':
-        'Default %s. An article with 2 institutions gives the pair a weight of 1; with 10'
-        ' institutions, each pair gets 1/9. This way, large consortia do not fill the map'
-        ' with lines. Use 0 to see all links.',
     'Análise cancelada. Nada foi adicionado ao projeto.':
         'Analysis cancelled. Nothing was added to the project.',
     '<b style="color:%s">A análise falhou.</b> Veja o registo detalhado abaixo.':
@@ -351,8 +337,6 @@ STRINGS = {
         'Reading %d of %d: %s',
     'Instituição sem coordenadas: %s':
         'Institution without coordinates: %s',
-    'Ligações com peso inferior a %s, não incluídas: %d':
-        'Links with weight below %s, left out: %d',
     'Autores (afiliações lidas no PDF)':
         'Authors (affiliations read from the PDF)',
     '[%s] não foi possível ler o PDF: %s':
@@ -431,8 +415,6 @@ STRINGS = {
         'key.',
     'O OpenAlex não respondeu. Confirme a ligação à Internet e analise de novo.':
         'OpenAlex did not respond. Check your Internet connection and run the analysis again.',
-    'Nenhum dos PDFs tem texto legível (digitalizados ou danificados).':
-        'None of the PDFs has readable text (scanned or damaged).',
     'Não foram encontradas instituições com localização para estes artigos. Veja o '
     'detalhe de cada ficheiro na tabela.':
         'No institutions with a location were found for these articles. See the details of '
@@ -455,4 +437,54 @@ STRINGS = {
         'View results',
     'Voltar aos resultados da última análise':
         'Go back to the results of the last analysis',
+    '&Quota mínima da ligação:':
+        'Mi&nimum link share:',
+    'Por defeito %s. Cada artigo reparte 1 ponto pelas suas instituições: com '
+    '2, o par recebe 1; com 10, cada par recebe 1/9. Assim, os grandes '
+    'consórcios não enchem o mapa de linhas. A semelhança não conta aqui, '
+    'porque tem a sua própria opção. Use 0 para ver todas as ligações.':
+        'Default %s. Each article shares 1 point among its institutions: with '
+        '2, the pair gets 1; with 10, each pair gets 1/9. This way, large '
+        'consortia do not fill the map with lines. Similarity does not count '
+        'here, because it has its own option. Use 0 to see all links.',
+    '%d ligação abaixo da quota mínima não foi incluída.':
+        '%d link below the minimum share was left out.',
+    '%d ligações abaixo da quota mínima não foram incluídas.':
+        '%d links below the minimum share were left out.',
+    'Ligações com quota inferior a %s, não incluídas: %d':
+        'Links with a share below %s, left out: %d',
+    'Nenhum dos PDFs tem texto legível (digitalizados, danificados ou '
+    'protegidos).':
+        'None of the PDFs has readable text (scanned, damaged or protected).',
+    'Houve erros ao consultar o OpenAlex: veja o registo detalhado.':
+        'There were errors querying OpenAlex: see the detailed log.',
+    'O OpenAlex respondeu com um erro. Tente mais tarde; o registo detalhado '
+    'mostra a resposta.':
+        'OpenAlex answered with an error. Try again later; the detailed log '
+        'shows the answer.',
+    'A pasta já tinha resultados, que foram mantidos: os ficheiros novos '
+    'terminam em "%s".':
+        'The folder already had results, which were kept: the new files end in '
+        '"%s".',
+    'Não foi possível atualizar as respostas guardadas do OpenAlex; são usadas '
+    'as antigas: %s':
+        'Could not refresh the stored OpenAlex responses; the old ones are '
+        'used: %s',
+    'Não foi possível apagar: %s':
+        'Could not delete: %s',
+    'Respostas apagadas. A próxima análise volta a perguntar tudo ao OpenAlex.':
+        'Responses deleted. The next analysis will ask OpenAlex for everything '
+        'again.',
+    'Apagar respostas guardadas':
+        'Delete stored responses',
+    'As respostas do OpenAlex ficam guardadas para não gastar pedidos. O que '
+    'não foi encontrado volta a ser procurado ao fim de 7 dias.':
+        'OpenAlex responses are stored to save requests. Anything not found is '
+        'looked up again after 7 days.',
+    'Procurar: %s':
+        'Browse: %s',
+    'PDF protegido por palavra-passe':
+        'Password-protected PDF',
+    'PDF cifrado: para o ler, instale o PyMuPDF (ver README)':
+        'Encrypted PDF: to read it, install PyMuPDF (see README)',
 }

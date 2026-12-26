@@ -77,7 +77,10 @@ def tokenize(text, bigrams=True):
 
 def build_document(article, max_text_chars=4000):
     """Texto usado para comparar artigos. As palavras-chave e os temas
-    contam a dobrar; o texto do PDF só é usado se não houver resumo."""
+    contam a dobrar; o texto do PDF só é usado se não houver resumo. De um PDF
+    ilegível só se conhece o nome do ficheiro, que nada diz sobre o tema."""
+    if article.get('ilegivel'):
+        return ''
     parts = [article.get('titulo') or '']
     parts.append(article.get('resumo') or '')
     tags = (article.get('palavras_chave') or []) + (article.get('temas') or []) + \

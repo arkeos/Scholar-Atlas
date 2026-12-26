@@ -13,7 +13,7 @@ except ImportError:  # Qt5 / QGIS 3
     from qgis.PyQt.QtWidgets import QAction
 
 from .core import pipeline
-from .core.graph_export import export_all
+from .core.graph_export import export_all, free_suffix, result_names
 from .i18n import resolve, set_language, tn, tr
 from .layers import add_to_project, build_layers, enum, save_to_gpkg
 
@@ -57,23 +57,14 @@ def log(msg, level='Info'):
     QgsMessageLog.logMessage(msg, TAG, enum(Qgis, 'MessageLevel', level))
 
 
-def _free_gpkg_path(path):
-    """Se o GeoPackage já está aberto no projeto (análise anterior para a
-    mesma pasta), não o sobrescreve: as camadas antigas ficariam inválidas
-    (e no Windows o ficheiro está bloqueado). Usa scholar_atlas_2.gpkg, etc."""
-    def in_use(p):
-        norm = os.path.normcase(os.path.abspath(p))
-        for lyr in QgsProject.instance().mapLayers().values():
-            src = lyr.source().split('|')[0]
-            if src and os.path.normcase(os.path.abspath(src)) == norm:
-                return True
-        return False
-    base, ext = os.path.splitext(path)
-    k, cand = 1, path
-    while in_use(cand):
-        k += 1
-        cand = '%s_%d%s' % (base, k, ext)
-    return cand
+def cache_path():
+    return os.path.join(QgsApplication.qgisSettingsDirPath(), PREFIX, 'cache_openalex.json')
+
+
+def _project_files():
+    """Ficheiros das camadas abertas no projeto."""
+    sources = (lyr.source().split('|')[0] for lyr in QgsProject.instance().mapLayers().values())
+    return [s for s in sources if s]
 
 
 class ScholarAtlasTask(QgsTask):
@@ -92,20 +83,21 @@ class ScholarAtlasTask(QgsTask):
 
     def run(self):
         p = self.params
-        cache = os.path.join(QgsApplication.qgisSettingsDirPath(), PREFIX,
-                             'cache_openalex.json')
         try:
             self.result = pipeline.run(
                 p['folder'], recursive=p['recursive'], use_openalex=p['use_openalex'],
-                mailto=p['mailto'], api_key=p['api_key'], cache_path=cache,
+                mailto=p['mailto'], api_key=p['api_key'], cache_path=cache_path(),
                 threshold=p['threshold'], top_k=p['top_k'],
                 min_weight=p.get('min_weight', 0.2),
                 progress=self.setProgress, log=log, is_canceled=self.isCanceled,
                 status=self.statusChanged.emit)
+            if self.isCanceled():
+                raise pipeline.Canceled()
             if p['out_dir'] and self.result.get('artigos'):
                 self.statusChanged.emit(tr('A gravar os resultados'))
                 try:
-                    for f in export_all(self.result, p['out_dir'], self._not_saved):
+                    for f in export_all(self.result, p['out_dir'], self._not_saved,
+                                        p['suffix']):
                         log(tr('Gravado: %s') % f)
                 except OSError as e:  # pasta de resultados inacessível
                     self._not_saved(p['out_dir'], e)
@@ -122,6 +114,9 @@ class ScholarAtlasTask(QgsTask):
         log(tr('Não foi possível gravar %s: %s') % (path, error), 'Warning')
 
     def finished(self, ok):
+        # Cancelada antes de chegar a arrancar: run() não foi chamado
+        if not ok and self.error is None:
+            self.canceled_by_user = True
         self.on_finished(self, ok)
 
 
@@ -132,6 +127,7 @@ class ScholarAtlasPlugin(object):
         self.task = None
         self.dlg = None
         self.menu = ''
+        self.show_last = None  # volta a mostrar o fim da última análise
 
     def initGui(self):
         migrate_old_profile()
@@ -160,6 +156,10 @@ class ScholarAtlasPlugin(object):
         geometry = old.geometry()
         self.run()
         self.dlg.setGeometry(geometry)
+        if self.show_last is not None:
+            self.dlg.append_log(old.log.toPlainText())
+            self.show_last()
+            self.dlg.back_to_config()
         self.dlg.language.setFocus()
         old.hide()
         old.deleteLater()
@@ -200,6 +200,7 @@ class ScholarAtlasPlugin(object):
             self.dlg.run_requested.connect(self._start)
             self.dlg.cancel_requested.connect(self._cancel)
             self.dlg.language_changed.connect(self._change_language)
+            self.dlg.clear_cache_requested.connect(self._clear_cache)
         self.dlg.show()
         self.dlg.raise_()
         self.dlg.activateWindow()
@@ -207,6 +208,10 @@ class ScholarAtlasPlugin(object):
     def _start(self, params):
         if self.task is not None:
             return
+        self.show_last = None
+        # Os resultados de análises anteriores nunca são substituídos
+        params['suffix'] = free_suffix(params['out_dir'], _project_files()) \
+            if params['out_dir'] else ''
         self.dlg.set_running()  # limpa o registo da análise anterior
         log(tr('Início da análise: %s') % params['folder'])
         self.task = ScholarAtlasTask(params, self._done)
@@ -217,6 +222,16 @@ class ScholarAtlasPlugin(object):
     def _cancel(self):
         if self.task is not None:
             self.task.cancel()
+
+    def _clear_cache(self):
+        try:
+            if os.path.exists(cache_path()):
+                os.remove(cache_path())
+        except OSError as e:
+            self.dlg.set_cache_message(tr('Não foi possível apagar: %s') % e)
+        else:
+            self.dlg.set_cache_message(tr('Respostas apagadas. A próxima análise volta a '
+                                          'perguntar tudo ao OpenAlex.'))
 
     def _done(self, task, ok):
         self.task = None
@@ -245,7 +260,7 @@ class ScholarAtlasPlugin(object):
             out_dir = task.params['out_dir']
             if out_dir:
                 try:
-                    gpkg = _free_gpkg_path(os.path.join(out_dir, 'scholar_atlas.gpkg'))
+                    gpkg = os.path.join(out_dir, result_names(task.params['suffix'])['gpkg'])
                     layers = save_to_gpkg(layers, gpkg)
                     log(tr('Gravado: %s') % gpkg)
                 except Exception as e:  # noqa: BLE001
@@ -261,10 +276,14 @@ class ScholarAtlasPlugin(object):
             bar.pushMessage(TAG, tr('Erro ao criar as camadas. Veja os detalhes na janela do plugin.'),
                             level=enum(Qgis, 'MessageLevel', 'Critical'))
             return
-        problems, summary = self._summary(r, task.unsaved)
-        no_map = self._cause(r.get('sem_mapa'))
-        self._finish_dialog(True, summary, files, task.params['out_dir'], no_map=no_map,
-                            problems=problems)
+        def show():  # os textos são feitos aqui, na língua ativa nesse momento
+            problems, summary = self._summary(r, task.unsaved, task.params['suffix'])
+            no_map = self._cause(r.get('sem_mapa'))
+            self._finish_dialog(True, summary, files, task.params['out_dir'], no_map=no_map,
+                                problems=problems)
+            return problems, summary, no_map
+        self.show_last = show
+        problems, summary, no_map = show()
         summary = ' '.join(t for t in (problems, summary) if t)
         if no_map:
             summary = '%s %s %s' % (tr('Análise concluída, mas sem mapa.'), no_map, summary)
@@ -286,14 +305,16 @@ class ScholarAtlasPlugin(object):
                          'ou use uma chave da API.'),
             'rede': tr('O OpenAlex não respondeu. Confirme a ligação à Internet e analise de '
                        'novo.'),
-            'ilegiveis': tr('Nenhum dos PDFs tem texto legível (digitalizados ou '
-                            'danificados).'),
+            'resposta': tr('O OpenAlex respondeu com um erro. Tente mais tarde; o registo '
+                           'detalhado mostra a resposta.'),
+            'ilegiveis': tr('Nenhum dos PDFs tem texto legível (digitalizados, danificados '
+                            'ou protegidos).'),
             'sem_instituicoes': tr('Não foram encontradas instituições com localização para '
                                    'estes artigos. Veja o detalhe de cada ficheiro na tabela.'),
         }.get(code, '')
 
     @classmethod
-    def _summary(cls, r, unsaved=0):
+    def _summary(cls, r, unsaved=0, suffix=''):
         """(o que o utilizador tem de ver, resto do resumo)"""
         articles = tn('%d artigo analisado', '%d artigos analisados', r.get('artigos', 0))
         no_map = bool(r.get('sem_mapa'))
@@ -317,9 +338,12 @@ class ScholarAtlasPlugin(object):
                             '%d comunidades temáticas (cores dos pontos).',
                             r['comunidades_tematicas']))
         if r.get('ligacoes_filtradas') and not no_map:
-            parts.append(tn('%d ligação fraca, abaixo do peso mínimo, não foi incluída.',
-                            '%d ligações fracas, abaixo do peso mínimo, não foram incluídas.',
+            parts.append(tn('%d ligação abaixo da quota mínima não foi incluída.',
+                            '%d ligações abaixo da quota mínima não foram incluídas.',
                             r['ligacoes_filtradas']))
+        if suffix:
+            parts.append(tr('A pasta já tinha resultados, que foram mantidos: os ficheiros '
+                            'novos terminam em "%s".') % suffix)
         problems = []
         attention = r.get('atencao', 0)
         if attention:
@@ -328,7 +352,7 @@ class ScholarAtlasPlugin(object):
         if r.get('erros_rede') and not no_map:
             if r.get('erro_openalex') in ('chave', 'limite'):
                 problems.append(cls._cause(r['erro_openalex']))
-            problems.append(tr('Houve erros de ligação ao OpenAlex: veja o registo detalhado.'))
+            problems.append(tr('Houve erros ao consultar o OpenAlex: veja o registo detalhado.'))
         if unsaved:
             problems.append(tr('Alguns resultados não foram gravados: veja o registo detalhado.'))
         return ' '.join(problems), ' '.join(parts)

@@ -16,8 +16,8 @@ from qgis.PyQt.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialo
                                  QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                  QGridLayout, QScrollArea, QFrame,
                                  QLineEdit, QPlainTextEdit, QProgressBar, QPushButton,
-                                 QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout,
-                                 QWidget)
+                                 QSpinBox, QTableWidget, QTableWidgetItem, QToolButton,
+                                 QVBoxLayout, QWidget)
 
 from .core import pipeline
 from .core.pdf_extract import available_backends
@@ -87,10 +87,31 @@ def _hint(text):
     lbl.setWordWrap(True)
     lbl.setTextFormat(enum(Qt, 'TextFormat', 'RichText'))
     lbl.setOpenExternalLinks(True)
+    if '<a ' in text:  # por defeito, o Qt só deixa abrir ligações com o rato
+        lbl.setTextInteractionFlags(enum(Qt, 'TextInteractionFlag', 'LinksAccessibleByMouse') |
+                                    enum(Qt, 'TextInteractionFlag', 'LinksAccessibleByKeyboard'))
     font = lbl.font()
     font.setPointSizeF(font.pointSizeF() * 0.92)
     lbl.setFont(font)
     return lbl
+
+
+def _plain_label(text):
+    """'&Pasta com os PDFs:' -> 'Pasta com os PDFs'"""
+    return text.replace('&', '').rstrip(': \u00a0')
+
+
+def _folder_field(title):
+    """Campo para escolher uma pasta. O QgsFileWidget não recebe o foco nem diz
+    o nome do campo aos leitores de ecrã: isso cabe à caixa de texto e ao botão."""
+    field = QgsFileWidget()
+    field.setStorageMode(enum(QgsFileWidget, 'StorageMode', 'GetDirectory'))
+    field.setDialogTitle(title)
+    for button in field.findChildren(QToolButton):
+        if button.parent() is field:
+            button.setAccessibleName(tr('Procurar: %s') % title)
+            button.setToolTip(tr('Procurar: %s') % title)
+    return field
 
 
 class _Form(QGridLayout):
@@ -109,7 +130,9 @@ class _Form(QGridLayout):
             if isinstance(label, str):
                 label = QLabel(label) if label else None
                 if label is not None and isinstance(field, QWidget):
-                    label.setBuddy(field)
+                    target = field.lineEdit() if isinstance(field, QgsFileWidget) else field
+                    label.setBuddy(target)
+                    target.setAccessibleName(_plain_label(label.text()))
             if label is not None:
                 self.addWidget(label, self._row, 0)
             if isinstance(field, QWidget):
@@ -123,6 +146,7 @@ class ScholarAtlasDialog(QDialog):
     run_requested = pyqtSignal(dict)
     cancel_requested = pyqtSignal()
     language_changed = pyqtSignal()
+    clear_cache_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -165,9 +189,7 @@ class ScholarAtlasDialog(QDialog):
         # --- 1. Artigos ------------------------------------------------
         g1 = QGroupBox(tr('1. Artigos'))
         f1 = _Form(g1)
-        self.folder = QgsFileWidget()
-        self.folder.setStorageMode(enum(QgsFileWidget, 'StorageMode', 'GetDirectory'))
-        self.folder.setDialogTitle(tr('Pasta com os artigos em PDF'))
+        self.folder = _folder_field(tr('Pasta com os artigos em PDF'))
         self.folder.setFilePath(st.value(S + 'pasta', ''))
         f1.addRow(tr('&Pasta com os PDFs:'), self.folder)
         self.recursive = QCheckBox(tr('Incluir &subpastas'))
@@ -207,6 +229,17 @@ class ScholarAtlasDialog(QDialog):
                               '<a href="%s">Criar uma chave gratuita</a>. A chave fica '
                               'guardada no seu perfil do QGIS.') % SIGNUP_URL)
         f2.addRow('', self.key_hint)
+        cache_row = QHBoxLayout()
+        self.cache_btn = QPushButton(tr('Apagar respostas guardadas'))
+        self.cache_btn.setAutoDefault(False)
+        self.cache_btn.clicked.connect(self.clear_cache_requested)
+        cache_row.addWidget(self.cache_btn)
+        self.cache_msg = _hint(tr('As respostas do OpenAlex ficam guardadas para não gastar '
+                                  'pedidos. O que não foi encontrado volta a ser procurado ao '
+                                  'fim de 7 dias.'))
+        self.cache_btn.setAccessibleDescription(self.cache_msg.text())
+        cache_row.addWidget(self.cache_msg, 1)
+        f2.addRow('', cache_row)
         self.use_oa.toggled.connect(self._toggle_oa)
         self._toggle_oa(self.use_oa.isChecked())
         cfg.addWidget(g2)
@@ -233,14 +266,13 @@ class ScholarAtlasDialog(QDialog):
         self.min_weight.setSingleStep(0.05)
         self.min_weight.setDecimals(2)
         self.min_weight.setValue(float(st.value(S + 'peso_min', 0.2)))
-        f3.addRow(tr('Peso mínimo da ligação:'), self.min_weight)
-        f3.addRow('', _hint(tr('Por defeito %s. Um artigo com 2 instituições dá peso 1 ao '
-                            'par; com 10 instituições, cada par recebe 1/9. Assim, os '
-                            'grandes consórcios não enchem o mapa de linhas. Use 0 para '
-                            'ver todas as ligações.') % decimal(0.2)))
-        self.out_dir = QgsFileWidget()
-        self.out_dir.setStorageMode(enum(QgsFileWidget, 'StorageMode', 'GetDirectory'))
-        self.out_dir.setDialogTitle(tr('Pasta para gravar os resultados'))
+        f3.addRow(tr('&Quota mínima da ligação:'), self.min_weight)
+        f3.addRow('', _hint(tr('Por defeito %s. Cada artigo reparte 1 ponto pelas suas '
+                            'instituições: com 2, o par recebe 1; com 10, cada par recebe '
+                            '1/9. Assim, os grandes consórcios não enchem o mapa de linhas. '
+                            'A semelhança não conta aqui, porque tem a sua própria opção. '
+                            'Use 0 para ver todas as ligações.') % decimal(0.2)))
+        self.out_dir = _folder_field(tr('Pasta para gravar os resultados'))
         self.out_dir.setFilePath(st.value(S + 'saida', ''))
         f3.addRow(tr('Pasta de &resultados:'), self.out_dir)
         f3.addRow('', _hint(tr('Opcional. Grava um GeoPackage, os grafos para o Gephi e '
@@ -294,12 +326,25 @@ class ScholarAtlasDialog(QDialog):
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(enum(QHeaderView, 'ResizeMode', 'Interactive'))
         hh.setStretchLastSection(True)
+        self._fitting = False
+        self._user_widths = False
+        hh.sectionResized.connect(self._column_resized)
         self.table.setMinimumHeight(120)
         self.table.setAccessibleName(tr('Resultado de cada ficheiro'))
         self.table.setToolTip(tr('Duplo clique ou Enter numa linha para abrir o PDF'))
         # 'activated' cobre o duplo clique e a tecla Enter
         self.table.activated.connect(lambda idx: self._open_pdf(idx.row(), idx.column()))
+        self.table.currentCellChanged.connect(self._show_detail)
         rb.addWidget(self.table)
+        # O texto completo da linha escolhida, que na tabela pode estar cortado
+        self.detail = QLabel('')
+        self.detail.setWordWrap(True)
+        self.detail.setTextFormat(enum(Qt, 'TextFormat', 'PlainText'))
+        self.detail.setTextInteractionFlags(
+            enum(Qt, 'TextInteractionFlag', 'TextSelectableByMouse') |
+            enum(Qt, 'TextInteractionFlag', 'TextSelectableByKeyboard'))
+        self.detail.setVisible(False)
+        rb.addWidget(self.detail)
         self.log_toggle = QPushButton(tr('Mostrar registo detalhado'))
         self.log_toggle.setCheckable(True)
         self.log_toggle.toggled.connect(self._toggle_log)
@@ -334,7 +379,7 @@ class ScholarAtlasDialog(QDialog):
         btns.addWidget(self.results_btn)
         self.new_btn = QPushButton(tr('Nova análise'))
         self.new_btn.setToolTip(tr('Voltar às opções para correr de novo'))
-        self.new_btn.clicked.connect(self._back_to_config)
+        self.new_btn.clicked.connect(self.back_to_config)
         self.new_btn.setVisible(False)
         btns.addWidget(self.new_btn)
         self.cancel_btn = QPushButton(tr('Cancelar análise'))
@@ -405,7 +450,8 @@ class ScholarAtlasDialog(QDialog):
 
     # ------------------------------------------------------------------
     def _toggle_oa(self, on):
-        for w in (self.api_key, self.show_key, self.key_label, self.key_hint):
+        for w in (self.api_key, self.show_key, self.key_label, self.key_hint,
+                  self.cache_btn, self.cache_msg):
             w.setEnabled(on)
 
     def _toggle_log(self, on):
@@ -494,7 +540,7 @@ class ScholarAtlasDialog(QDialog):
         self.status.setText(tr('A cancelar…'))
         self.cancel_requested.emit()
 
-    def _back_to_config(self):
+    def back_to_config(self):
         self.cfg_scroll.setVisible(True)
         self.run_box.setVisible(False)
         self.new_btn.setVisible(False)
@@ -518,6 +564,16 @@ class ScholarAtlasDialog(QDialog):
         """Na tabela, para que uma tecla não a esconda sem querer."""
         self._fit_columns()
         (self.table if self.table.rowCount() else self.new_btn).setFocus()
+
+    def _show_detail(self, row, *args):
+        cells = [self.table.item(row, c) for c in range(4)] if row >= 0 else []
+        ok = bool(cells) and all(cells)
+        if ok:
+            state, name, title, detail = (c.text() for c in cells)
+            self.detail.setText('\n'.join(t for t in ('%s: %s' % (name, state), title, detail)
+                                          if t))
+            self.detail.setAccessibleName(self.detail.text())
+        self.detail.setVisible(ok)
 
     def _open_pdf(self, row, col):
         item = self.table.item(row, 1)
@@ -553,6 +609,7 @@ class ScholarAtlasDialog(QDialog):
                              'pelo menu Vetor ▸ Scholar Atlas.'))
         self.table.setRowCount(0)
         self.table.setVisible(False)
+        self.detail.setVisible(False)
         self.problems.setText('')
         self.problems.setVisible(False)
         self.log.clear()
@@ -568,7 +625,12 @@ class ScholarAtlasDialog(QDialog):
         self.progress.setValue(int(value))
 
     def set_status(self, text):
-        self.status.setText(text)
+        if self.cancel_btn.isEnabled():  # senão, mantém "A cancelar…"
+            self.status.setText(text)
+
+    def set_cache_message(self, text):
+        self.cache_msg.setText(text)
+        self.cache_btn.setAccessibleDescription(text)
 
     def append_log(self, text):
         self.log.appendPlainText(text)
@@ -597,6 +659,8 @@ class ScholarAtlasDialog(QDialog):
         self.problems.setVisible(bool(problems))
         self._can_open = bool(ok and out_dir)
         self.open_btn.setVisible(self._can_open)
+        # Lido em voz alta quando o foco chega à tabela, no fim da análise
+        self.table.setAccessibleDescription(' '.join(t for t in (problems, summary) if t))
         self._fill_table(files or [])
         self._recolor()
         self._focus_results()
@@ -620,14 +684,19 @@ class ScholarAtlasDialog(QDialog):
             for c, item in enumerate((st, name, title, det)):
                 self.table.setItem(r, c, item)
         self.table.setVisible(bool(files))
+        self._user_widths = False
         self._fit_columns()
+        if files:
+            self.table.setCurrentCell(0, 0)
+            self._show_detail(0)
 
     def _fit_columns(self):
         """Reparte a largura de modo a que o detalhe, onde está a causa de cada
-        aviso, fique com pelo menos 35 % da tabela. O texto completo aparece ao
-        passar o rato."""
-        if not self.table.rowCount():
+        aviso, fique com pelo menos 35 % da tabela. O texto completo da linha
+        escolhida aparece por baixo. Respeita as larguras dadas pelo utilizador."""
+        if not self.table.rowCount() or self._user_widths:
             return
+        self._fitting = True
         self.layout().activate()  # a largura da tabela pode ainda não estar feita
         self.table.resizeColumnsToContents()
         total = self.table.viewport().width()
@@ -636,6 +705,11 @@ class ScholarAtlasDialog(QDialog):
         left = int(total * 0.65) - self.table.columnWidth(0) - self.table.columnWidth(1)
         self.table.setColumnWidth(2, min(self.table.columnWidth(2), max(left, 60)))
         # O detalhe ocupa o resto (última coluna, elástica)
+        self._fitting = False
+
+    def _column_resized(self, index, *args):
+        if not self._fitting and index < self.table.columnCount() - 1:
+            self._user_widths = True
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)

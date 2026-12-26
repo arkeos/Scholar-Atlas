@@ -5,6 +5,8 @@ import os
 import re
 from html import escape as _escape
 
+from ..i18n import language
+
 # Caracteres de controlo (vêm por vezes do texto dos PDFs) tornam o XML
 # inválido e o Gephi recusa abrir o ficheiro.
 _XML_BAD = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]')
@@ -57,11 +59,44 @@ def _csv(path, header, rows):
     with open(path, 'w', encoding='utf-8-sig', newline='') as fh:
         w = csv.writer(fh, delimiter=';')
         w.writerow(header)
-        w.writerows(rows)
+        w.writerows([_number(v) for v in row] for row in rows)
 
 
-def export_all(result, out_dir, on_error=None):
+def _number(value):
+    """Em português e francês o Excel espera vírgula decimal: com ponto, lê os
+    números como texto ou como datas."""
+    if isinstance(value, float) and language() != 'en':
+        return repr(value).replace('.', ',')
+    return value
+
+
+def result_names(suffix=''):
+    """Nomes dos ficheiros de uma análise. O GeoPackage é gravado pelo plugin."""
+    return {'gpkg': 'scholar_atlas%s.gpkg' % suffix,
+            'artigos': 'grafo_artigos%s.graphml' % suffix,
+            'instituicoes': 'grafo_instituicoes%s.graphml' % suffix,
+            'tabela': 'artigos%s.csv' % suffix,
+            'semelhanca': 'semelhanca_artigos%s.csv' % suffix}
+
+
+def free_suffix(out_dir, in_use=()):
+    """'' ou '_2', '_3'…: o primeiro número que não substitui nenhum ficheiro.
+    É o mesmo para todos, para se saber quais são da mesma análise. in_use são
+    caminhos a evitar mesmo que o ficheiro já não exista."""
+    def norm(p):
+        return os.path.normcase(os.path.abspath(p))
+    taken = {norm(p) for p in in_use}
+    k, suffix = 1, ''
+    while any(os.path.lexists(p) or norm(p) in taken for p in
+              (os.path.join(out_dir, n) for n in result_names(suffix).values())):
+        k += 1
+        suffix = '_%d' % k
+    return suffix
+
+
+def export_all(result, out_dir, on_error=None, suffix=''):
     """Escreve os grafos de artigos e de instituições. Devolve os caminhos.
+    suffix: ver free_suffix.
 
     Um ficheiro que não se consiga gravar (ex.: CSV aberto no Excel, que o
     bloqueia no Windows) é comunicado em on_error(caminho, erro) e não
@@ -71,6 +106,7 @@ def export_all(result, out_dir, on_error=None):
     arts = result['artigos']
     insts = result['instituicoes']
     files = []
+    names = result_names(suffix)
 
     def write(fn, path, *args):
         try:
@@ -82,7 +118,7 @@ def export_all(result, out_dir, on_error=None):
             on_error(path, e)
 
     # Grafo de artigos: nós = artigos, arestas = semelhança temática
-    p = os.path.join(out_dir, 'grafo_artigos.graphml')
+    p = os.path.join(out_dir, names['artigos'])
     nodes = [('A%d' % i, {'titulo': a['titulo'], 'doi': a['doi'], 'ano': a['ano'],
                           'ficheiro': a['ficheiro'], 'fonte': a['fonte'],
                           'termos': ', '.join(a.get('termos') or []),
@@ -101,7 +137,7 @@ def export_all(result, out_dir, on_error=None):
              nodes, edges)
 
     # Grafo de instituições
-    p = os.path.join(out_dir, 'grafo_instituicoes.graphml')
+    p = os.path.join(out_dir, names['instituicoes'])
     nodes = [(iid, {'nome': i['nome'], 'pais': i['pais'], 'ror': i['ror'],
                     'latitude': i['lat'], 'longitude': i['lon'],
                     'n_artigos': len(i['artigos']), 'tema': i.get('tema'),
@@ -125,7 +161,7 @@ def export_all(result, out_dir, on_error=None):
              nodes, edges)
 
     # Tabelas CSV
-    p = os.path.join(out_dir, 'artigos.csv')
+    p = os.path.join(out_dir, names['tabela'])
     rows = []
     for i, a in enumerate(arts):
         inst_names = sorted({inst['nome'] for au in a['autores'] for inst in au['instituicoes']
@@ -141,7 +177,7 @@ def export_all(result, out_dir, on_error=None):
              'instituicoes', 'palavras_chave', 'termos', 'comunidade', 'tema_rotulo',
              'grau', 'forca', 'intermediacao'], rows)
 
-    p = os.path.join(out_dir, 'semelhanca_artigos.csv')
+    p = os.path.join(out_dir, names['semelhanca'])
     write(_csv, p, ['origem', 'destino', 'titulo_origem', 'titulo_destino', 'semelhanca',
              'termos_comuns'],
          [['A%d' % i, 'A%d' % j, arts[i]['titulo'], arts[j]['titulo'], s, ', '.join(c)]

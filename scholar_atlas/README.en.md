@@ -1,4 +1,4 @@
-# Scholar Atlas: QGIS plugin (version 0.6.3)
+# Scholar Atlas: QGIS plugin (version 1.0.0)
 
 *[Português](README.md) · [Français](README.fr.md)*
 
@@ -22,7 +22,9 @@ If you choose a results folder, the plugin also saves there:
 | `scholar_atlas.gpkg` | the four layers above, in a GeoPackage |
 | `grafo_artigos.graphml` | article–article graph (thematic similarity), for Gephi, Cytoscape or networkx |
 | `grafo_instituicoes.graphml` | institution–institution graph, with latitude and longitude (Gephi has a "Geo Layout") |
-| `artigos.csv`, `semelhanca_artigos.csv` | CSV tables separated by `;` |
+| `artigos.csv`, `semelhanca_artigos.csv` | CSV tables separated by `;` (with a decimal comma in Portuguese and French, as Excel expects) |
+
+If the folder already has results, nothing is replaced: the new files all get the same number (`scholar_atlas_2.gpkg`, `artigos_2.csv`…).
 
 ## How it differs from the Bibliometric Analysis plugin
 
@@ -58,7 +60,7 @@ Without PyMuPDF, the plugin tries, in this order, `pypdf` (included in the plugi
 
 The plugin uses [OpenAlex](https://openalex.org), an open database of scientific publications. It works without a key, but the daily request limit is then small. A **free** key gives 10 times more. To get one, create an account at <https://openalex.org/signup> and copy the key from *Settings ▸ API key*. Then paste it into the plugin's **API key** field.
 
-Each article needs about 1 to 2 requests, plus 1 request for every 50 institutions. Responses are kept in a local cache (`<QGIS profile>/scholar_atlas/cache_openalex.json`), so running the same folder again is almost instant and uses no requests.
+Each article needs about 1 to 2 requests, plus 1 request for every 50 institutions. Responses are kept in a local cache (`<QGIS profile>/scholar_atlas/cache_openalex.json`), so running the same folder again is almost instant and uses hardly any requests. Anything not found, and title searches, are requested again after 7 days. To start from scratch, use the **Delete stored responses** button.
 
 ## How it works
 
@@ -78,7 +80,8 @@ Each article needs about 1 to 2 requests, plus 1 request for every 50 institutio
 5. **Links between institutions (fractional counting).**
    - **Co-authorship.** Each article gives 1 point per institution. With k institutions, each pair gets 1/(k−1). An article with 2 institutions is worth 1 to the pair; one with 26 institutions is worth 0.04 per pair. This way, large consortia do not fill the map with lines.
    - **Thematic.** The similarity of a pair of articles is shared among the pairs of their institutions, divided by √(no. of institutions of X × no. of institutions of Y).
-   - `peso` (weight) = `coautoria` + `tematica`. Links below the **minimum weight** (0.20 by default) are left off the map. The final summary says how many were left out. Use 0 to see them all.
+   - `peso` (weight) = `coautoria` + `tematica`. 
+   - **Minimum share** (0.20 by default). Links in which each article is spread over too many institutions are left off the map. The share of a pair is the sum of 1/(k−1) for each co-authored article and of 1/√(no. of institutions of X × no. of institutions of Y) for each pair of similar articles. Similarity does not count here, because the threshold already filters it; the `peso` of a thematic link can therefore be lower than the minimum share. The final summary says how many links were left out. Use 0 to see them all.
 6. **Graph analysis.** Computed in pure Python, with no extra libraries.
    - **Article graph** (similarity links): **thematic communities** are detected with the Louvain method. Each community gets a label made of its most characteristic terms.
    - **Institution graph** (weighted links):
@@ -94,7 +97,7 @@ Each article needs about 1 to 2 requests, plus 1 request for every 50 institutio
 
 - **Before running:** when you choose the folder, the window shows how many PDFs it found. The **Run** button is enabled only when the folder has PDFs.
 - **During the analysis:** the window shows the progress bar and the current step (for example, "Reading 4 of 12: article.pdf"). The **Cancel analysis** button stops the processing. You can close the window and keep working in QGIS, because the analysis continues in the background. To follow it again, reopen the window from the menu.
-- **At the end:** the window shows a summary and a table with the status of each file. The cases that need attention come first: "Unreadable PDF", "DOI has another title: please check" (the DOI read in the PDF may belong to another article), "Not found in OpenAlex", "No response from OpenAlex", "Not on the map" (no institutions or no coordinates) and "Identified by title: please check". If the map is empty, the window says why and what to do. The **Detail** column starts with the cause. Double-click a row to open the PDF. After choosing **New analysis**, the **View results** button goes back to the last table. **Show detailed log** shows all messages, and **Open results folder** opens the folder where the files were saved.
+- **At the end:** the window shows a summary and a table with the status of each file. The cases that need attention come first: "Unreadable PDF", "DOI has another title: please check" (the DOI read in the PDF may belong to another article), "Not found in OpenAlex", "No response from OpenAlex", "Not on the map" (no institutions or no coordinates) and "Identified by title: please check". If the map is empty, the window says why and what to do. The **Detail** column starts with the cause, and the full text of the selected row appears below the table. Double-click a row to open the PDF. After choosing **New analysis**, the **View results** button goes back to the last table. **Show detailed log** shows all messages, and **Open results folder** opens the folder where the files were saved.
 - **What is sent:** only the DOI and title of each article (or the possible titles, including the file name) and, when they are missing, the names of the institutions read from the PDF or from OpenAlex go to OpenAlex. The PDFs stay on your computer. The API key is stored in your QGIS profile.
 
 ## Main fields
@@ -141,14 +144,29 @@ QGIS shows the translated name. In expressions, filters, CSV and GraphML, use th
 - To see a single theme, filter the institutions layer, for example with `"tema" = 2`.
 - To see only the strong links, filter the links layer, for example with `"peso" >= 1` or `"tipo" = 'coautoria'`.
 
-## Known limitations (prototype)
+## Known limitations
 
+- Password-protected PDFs are not read. Some PDFs encrypted without a password need PyMuPDF; the table says when that is the case.
 - Scanned PDFs (image only, no text) are not read, because there is no OCR. If the file name contains the DOI (e.g. `10.1016_j.xxx.2020.01.001.pdf`), that DOI is used.
 - Reading affiliations from the PDF is a heuristic. A badly broken line or an institution with a very generic name can give a wrong match. That is why these cases are marked for checking.
 - The TF-IDF part relies on shared words. Between different languages, only the OpenAlex thematic profile brings articles together.
 - Theme descriptions use words from the articles themselves, so they are not translated.
 - Louvain communities depend on the similarity threshold. With few articles, or a high threshold, many articles end up with "No thematic links".
 - Betweenness is computed over all institutions. In networks with thousands of institutions, this step can take a few minutes.
+
+## What is new in 1.0.0
+
+First stable version.
+
+- Results of earlier analyses are never replaced: the new files get a number.
+- Unreadable PDFs are no longer compared by their file names, which created false themes.
+- The "Minimum link weight" option is now **Minimum link share** and no longer counts similarity. Similar articles with several institutions no longer lose their thematic links.
+- Anything not found in OpenAlex is looked up again after 7 days, and a button deletes the stored responses.
+- The window can be used with the keyboard alone, fields have names for screen readers, and the full text of each row appears below the table.
+- CSV files use a decimal comma in Portuguese and French, as Excel expects.
+- Password-protected PDFs are reported as such.
+- Changing the language keeps the last results, and the column widths you choose are kept when the window is resized.
+- OpenAlex errors no longer appear as a missing Internet connection, and an analysis cancelled before it starts no longer appears as failed.
 
 ## What is new in 0.6.3
 

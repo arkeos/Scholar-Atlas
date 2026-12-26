@@ -1,4 +1,4 @@
-# Scholar Atlas: plugin QGIS (versão 0.6.3)
+# Scholar Atlas: plugin QGIS (versão 1.0.0)
 
 *[English](README.en.md) · [Français](README.fr.md)*
 
@@ -22,7 +22,9 @@ Se indicar uma pasta de resultados, o plugin grava aí também:
 | `scholar_atlas.gpkg` | as quatro camadas acima, num GeoPackage |
 | `grafo_artigos.graphml` | grafo artigo–artigo (semelhança temática), para abrir no Gephi, Cytoscape ou networkx |
 | `grafo_instituicoes.graphml` | grafo instituição–instituição, com latitude e longitude (o Gephi tem um layout "Geo Layout") |
-| `artigos.csv`, `semelhanca_artigos.csv` | tabelas em CSV com `;`, que abrem diretamente no Excel |
+| `artigos.csv`, `semelhanca_artigos.csv` | tabelas em CSV com `;`, que abrem diretamente no Excel (com vírgula decimal em português e francês) |
+
+Se a pasta já tiver resultados, nada é substituído: os ficheiros novos recebem todos o mesmo número (`scholar_atlas_2.gpkg`, `artigos_2.csv`…).
 
 ## Diferença face ao plugin Bibliometric Analysis
 
@@ -58,7 +60,7 @@ Sem o PyMuPDF, o plugin tenta por esta ordem o `pypdf` (incluído no plugin) e, 
 
 O plugin usa o [OpenAlex](https://openalex.org), uma base de dados aberta de publicações científicas. Funciona sem chave, mas nesse caso o limite diário de pedidos é pequeno. Uma chave **gratuita** dá 10 vezes mais. Para a obter, crie conta em <https://openalex.org/signup> e copie a chave em *Settings ▸ API key*. Depois cole-a no campo **Chave da API** do plugin.
 
-Cada artigo precisa de cerca de 1 a 2 pedidos, e há mais 1 pedido por cada 50 instituições. As respostas ficam guardadas numa cache local (`<perfil QGIS>/scholar_atlas/cache_openalex.json`). Por isso, voltar a correr a mesma pasta é quase instantâneo e não gasta pedidos.
+Cada artigo precisa de cerca de 1 a 2 pedidos, e há mais 1 pedido por cada 50 instituições. As respostas ficam guardadas numa cache local (`<perfil QGIS>/scholar_atlas/cache_openalex.json`). Por isso, voltar a correr a mesma pasta é quase instantâneo e quase não gasta pedidos. O que não foi encontrado, e as pesquisas por título, voltam a ser pedidos ao fim de 7 dias. Para recomeçar do zero, use o botão **Apagar respostas guardadas**.
 
 ## Como funciona
 
@@ -78,7 +80,8 @@ Cada artigo precisa de cerca de 1 a 2 pedidos, e há mais 1 pedido por cada 50 i
 5. **Ligações entre instituições (contagem fracionada).**
    - **Coautoria.** Cada artigo distribui 1 ponto por instituição. Com k instituições, cada par recebe 1/(k−1). Um artigo de 2 instituições vale 1 para o par; um de 26 instituições vale 0,04 por par. Assim, os grandes consórcios não enchem o mapa de linhas.
    - **Temática.** A semelhança de um par de artigos reparte-se pelos pares das suas instituições, dividida por √(nº instituições de X × nº instituições de Y).
-   - `peso` = `coautoria` + `tematica`. As ligações com peso abaixo do **peso mínimo** (por defeito 0,20) não entram no mapa. O resumo final diz quantas ficaram de fora. Use 0 para ver todas.
+   - `peso` = `coautoria` + `tematica`. 
+   - **Quota mínima** (por defeito 0,20). Ficam fora do mapa as ligações em que cada artigo se reparte por demasiadas instituições. A quota de um par é a soma de 1/(k−1) por cada artigo em coautoria e de 1/√(nº instituições de X × nº instituições de Y) por cada par de artigos semelhantes. A semelhança não conta aqui, porque já é filtrada pelo limiar; por isso, o `peso` de uma ligação temática pode ser menor do que a quota mínima. O resumo final diz quantas ligações ficaram de fora. Use 0 para ver todas.
 6. **Análise de grafos.** É calculada em Python puro, sem bibliotecas extra.
    - **Grafo dos artigos** (ligações de semelhança): as **comunidades temáticas** são detetadas pelo método de Louvain. Cada comunidade recebe um rótulo com os seus termos mais característicos.
    - **Grafo das instituições** (ligações com peso):
@@ -94,7 +97,7 @@ Cada artigo precisa de cerca de 1 a 2 pedidos, e há mais 1 pedido por cada 50 i
 
 - **Antes de executar:** ao escolher a pasta, a janela mostra logo quantos PDFs encontrou. O botão **Executar** só fica ativo quando a pasta tem PDFs.
 - **Durante a análise:** a janela mostra a barra de progresso e o passo atual (por exemplo, "A ler 4 de 12: artigo.pdf"). O botão **Cancelar análise** interrompe o processamento. Pode fechar a janela e continuar a trabalhar no QGIS, porque a análise continua em segundo plano. Para voltar a acompanhá-la, abra a janela outra vez pelo menu.
-- **No fim:** a janela mostra um resumo e uma tabela com o estado de cada ficheiro. No topo da tabela aparecem os casos que precisam de atenção: "PDF ilegível", "DOI com outro título: confirme" (o DOI lido no PDF pode ser de outro artigo), "Não encontrado no OpenAlex", "Sem resposta do OpenAlex", "Fora do mapa" (sem instituições ou sem coordenadas) e "Identificado pelo título: confirme". Se o mapa ficar vazio, a janela diz porquê e o que fazer. A coluna **Detalhe** começa pela causa. Faça duplo clique numa linha para abrir o PDF. Depois de escolher **Nova análise**, o botão **Ver resultados** volta à última tabela. O botão **Mostrar registo detalhado** mostra todas as mensagens, e o botão **Abrir pasta de resultados** abre a pasta onde os ficheiros foram gravados.
+- **No fim:** a janela mostra um resumo e uma tabela com o estado de cada ficheiro. No topo da tabela aparecem os casos que precisam de atenção: "PDF ilegível", "DOI com outro título: confirme" (o DOI lido no PDF pode ser de outro artigo), "Não encontrado no OpenAlex", "Sem resposta do OpenAlex", "Fora do mapa" (sem instituições ou sem coordenadas) e "Identificado pelo título: confirme". Se o mapa ficar vazio, a janela diz porquê e o que fazer. A coluna **Detalhe** começa pela causa, e o texto completo da linha escolhida aparece por baixo da tabela. Faça duplo clique numa linha para abrir o PDF. Depois de escolher **Nova análise**, o botão **Ver resultados** volta à última tabela. O botão **Mostrar registo detalhado** mostra todas as mensagens, e o botão **Abrir pasta de resultados** abre a pasta onde os ficheiros foram gravados.
 - **O que é enviado:** para o OpenAlex seguem só o DOI e o título de cada artigo (ou os títulos possíveis, incluindo o nome do ficheiro) e, quando faltam, os nomes das instituições lidos no PDF ou no OpenAlex. Os PDFs ficam no seu computador. A chave da API fica guardada no seu perfil do QGIS.
 
 ## Campos principais
@@ -126,8 +129,9 @@ Os mesmos atributos seguem para os ficheiros GraphML e CSV.
 - Para ver só um tema, filtre a camada de instituições, por exemplo com `"tema" = 2`.
 - Para ver só as ligações fortes, filtre a camada de ligações, por exemplo com `"peso" >= 1` ou `"tipo" = 'coautoria'`.
 
-## Limitações conhecidas (protótipo)
+## Limitações conhecidas
 
+- PDFs protegidos por palavra-passe não são lidos. Alguns PDFs cifrados sem palavra-passe precisam do PyMuPDF; a tabela diz quando é o caso.
 - PDFs digitalizados (só imagem, sem texto) não são lidos, porque não há OCR. Se o nome do ficheiro tiver o DOI (ex.: `10.1016_j.xxx.2020.01.001.pdf`), esse DOI é aproveitado.
 - Ler as afiliações do PDF é uma heurística. Uma linha mal partida ou uma instituição com nome muito genérico pode dar uma correspondência errada. Por isso, estes casos ficam assinalados para confirmação.
 - A parte TF-IDF baseia-se em palavras partilhadas. Entre línguas diferentes, só o perfil temático do OpenAlex aproxima os artigos.
@@ -140,6 +144,20 @@ Os mesmos atributos seguem para os ficheiros GraphML e CSV.
 - Um algoritmo no Processing, para usar no Modelador gráfico.
 - *Embeddings* multilingues para a semelhança temática.
 - Uma evolução temporal (por ano de publicação).
+
+## Versão 1.0.0
+
+Primeira versão estável.
+
+- Os resultados de análises anteriores nunca são substituídos: os ficheiros novos recebem um número.
+- Os PDFs ilegíveis deixam de ser comparados pelo nome do ficheiro, o que criava temas falsos.
+- A opção "Peso mínimo da ligação" passa a chamar-se **Quota mínima da ligação** e deixa de contar com a semelhança. Os artigos parecidos com várias instituições já não perdem as ligações temáticas.
+- O que não foi encontrado no OpenAlex volta a ser procurado ao fim de 7 dias, e há um botão para apagar as respostas guardadas.
+- A janela pode ser usada só com o teclado, os campos têm nome para os leitores de ecrã e o texto completo de cada linha aparece por baixo da tabela.
+- Os CSV usam vírgula decimal em português e francês, como o Excel espera.
+- Os PDFs protegidos por palavra-passe são indicados como tal.
+- Mudar a língua mantém os últimos resultados, e as larguras de coluna escolhidas mantêm-se ao redimensionar a janela.
+- Os erros do OpenAlex já não aparecem como falta de Internet, e uma análise cancelada antes de arrancar já não aparece como falhada.
 
 ## Versão 0.6.3
 
