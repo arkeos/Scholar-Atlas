@@ -20,17 +20,10 @@ STRINGS = {
         '%d communauté thématique (couleur des points).',
     '%d comunidades temáticas (cores dos pontos).':
         '%d communautés thématiques (couleur des points).',
-    '%d ligação fraca, abaixo do peso mínimo, não foi incluída.':
-        '%d lien faible, sous le poids minimal, n’a pas été inclus.',
-    '%d ligações fracas, abaixo do peso mínimo, não foram incluídas.':
-        '%d liens faibles, sous le poids minimal, n’ont pas été inclus.',
     '%d ficheiro precisa de atenção (ver tabela).':
         '%d fichier est à vérifier (voir le tableau).',
     '%d ficheiros precisam de atenção (ver tabela).':
         '%d fichiers sont à vérifier (voir le tableau).',
-    'Houve erros de ligação ao OpenAlex: veja o registo detalhado.':
-        'Des erreurs de connexion à OpenAlex se sont produites\u00a0: voir le journal '
-        'détaillé.',
     'Alguns resultados não foram gravados: veja o registo detalhado.':
         'Certains résultats n’ont pas été enregistrés\u00a0: voir le journal détaillé.',
     'A gravar os resultados':
@@ -102,8 +95,6 @@ STRINGS = {
         'sans limite',
     'Máx. &ligações por artigo:':
         'Max. de &liens par article\u00a0:',
-    'Peso mínimo da ligação:':
-        'Poids minimal du lien\u00a0:',
     'Pasta para gravar os resultados':
         'Dossier d’enregistrement des résultats',
     'Pasta de &resultados:':
@@ -186,12 +177,6 @@ STRINGS = {
     'mais alto só liga artigos muito parecidos.':
         'De 0 à 1 (par défaut %s). Une valeur plus basse crée davantage de liens '
         'thématiques\u00a0; une valeur plus haute ne relie que les articles très proches.',
-    'Por defeito %s. Um artigo com 2 instituições dá peso 1 ao par; com 10 '
-    'instituições, cada par recebe 1/9. Assim, os grandes consórcios não enchem o '
-    'mapa de linhas. Use 0 para ver todas as ligações.':
-        'Par défaut %s. Un article avec 2 institutions donne à la paire un poids de 1\u00a0; '
-        'avec 10 institutions, chaque paire reçoit 1/9. Ainsi, les grands consortiums ne '
-        'remplissent pas la carte de lignes. Utilisez 0 pour voir tous les liens.',
     'Análise cancelada. Nada foi adicionado ao projeto.':
         'Analyse annulée. Rien n’a été ajouté au projet.',
     '<b style="color:%s">A análise falhou.</b> Veja o registo detalhado abaixo.':
@@ -356,8 +341,6 @@ STRINGS = {
         'Lecture de %d sur %d\u00a0: %s',
     'Instituição sem coordenadas: %s':
         'Institution sans coordonnées\u00a0: %s',
-    'Ligações com peso inferior a %s, não incluídas: %d':
-        'Liens de poids inférieur à %s, non inclus\u00a0: %d',
     'Autores (afiliações lidas no PDF)':
         'Auteurs (affiliations lues dans le PDF)',
     '[%s] não foi possível ler o PDF: %s':
@@ -437,8 +420,6 @@ STRINGS = {
         'utilisez une clé API.',
     'O OpenAlex não respondeu. Confirme a ligação à Internet e analise de novo.':
         'OpenAlex n’a pas répondu. Vérifiez la connexion Internet et relancez l’analyse.',
-    'Nenhum dos PDFs tem texto legível (digitalizados ou danificados).':
-        'Aucun des PDF ne contient de texte lisible (numérisés ou endommagés).',
     'Não foram encontradas instituições com localização para estes artigos. Veja o '
     'detalhe de cada ficheiro na tabela.':
         'Aucune institution localisée n’a été trouvée pour ces articles. Voir le détail de '
@@ -461,4 +442,58 @@ STRINGS = {
         'Voir les résultats',
     'Voltar aos resultados da última análise':
         'Revenir aux résultats de la dernière analyse',
+    '&Quota mínima da ligação:':
+        '&Quota minimal du lien\u00a0:',
+    'Por defeito %s. Cada artigo reparte 1 ponto pelas suas instituições: com '
+    '2, o par recebe 1; com 10, cada par recebe 1/9. Assim, os grandes '
+    'consórcios não enchem o mapa de linhas. A semelhança não conta aqui, '
+    'porque tem a sua própria opção. Use 0 para ver todas as ligações.':
+        'Par défaut %s. Chaque article répartit 1 point entre ses '
+        'institutions\u00a0: avec 2, la paire reçoit 1\u00a0; avec 10, chaque paire '
+        'reçoit 1/9. Ainsi, les grands consortiums ne remplissent pas la carte '
+        'de lignes. La similarité ne compte pas ici, car elle a sa propre '
+        'option. Utilisez 0 pour voir tous les liens.',
+    '%d ligação abaixo da quota mínima não foi incluída.':
+        '%d lien sous le quota minimal n’a pas été inclus.',
+    '%d ligações abaixo da quota mínima não foram incluídas.':
+        '%d liens sous le quota minimal n’ont pas été inclus.',
+    'Ligações com quota inferior a %s, não incluídas: %d':
+        'Liens avec un quota inférieur à %s, non inclus\u00a0: %d',
+    'Nenhum dos PDFs tem texto legível (digitalizados, danificados ou '
+    'protegidos).':
+        'Aucun des PDF ne contient de texte lisible (numérisés, endommagés ou '
+        'protégés).',
+    'Houve erros ao consultar o OpenAlex: veja o registo detalhado.':
+        'Des erreurs se sont produites en interrogeant OpenAlex\u00a0: voir le '
+        'journal détaillé.',
+    'O OpenAlex respondeu com um erro. Tente mais tarde; o registo detalhado '
+    'mostra a resposta.':
+        'OpenAlex a répondu par une erreur. Réessayez plus tard\u00a0; le journal '
+        'détaillé montre la réponse.',
+    'A pasta já tinha resultados, que foram mantidos: os ficheiros novos '
+    'terminam em "%s".':
+        'Le dossier contenait déjà des résultats, qui ont été conservés\u00a0: les '
+        'nouveaux fichiers se terminent par «\u00a0%s\u00a0».',
+    'Não foi possível atualizar as respostas guardadas do OpenAlex; são usadas '
+    'as antigas: %s':
+        'Impossible d’actualiser les réponses enregistrées d’OpenAlex\u00a0; les '
+        'anciennes sont utilisées\u00a0: %s',
+    'Não foi possível apagar: %s':
+        'Impossible de supprimer\u00a0: %s',
+    'Respostas apagadas. A próxima análise volta a perguntar tudo ao OpenAlex.':
+        'Réponses supprimées. La prochaine analyse interrogera de nouveau '
+        'OpenAlex pour tout.',
+    'Apagar respostas guardadas':
+        'Supprimer les réponses enregistrées',
+    'As respostas do OpenAlex ficam guardadas para não gastar pedidos. O que '
+    'não foi encontrado volta a ser procurado ao fim de 7 dias.':
+        'Les réponses d’OpenAlex sont enregistrées pour économiser des '
+        'requêtes. Ce qui n’a pas été trouvé est recherché de nouveau après 7 '
+        'jours.',
+    'Procurar: %s':
+        'Parcourir\u00a0: %s',
+    'PDF protegido por palavra-passe':
+        'PDF protégé par mot de passe',
+    'PDF cifrado: para o ler, instale o PyMuPDF (ver README)':
+        'PDF chiffré\u00a0: pour le lire, installez PyMuPDF (voir README)',
 }

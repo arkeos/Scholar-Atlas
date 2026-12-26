@@ -139,6 +139,8 @@ def _backend_fitz(path):
     fitz = _fitz()
     doc = fitz.open(path)
     try:
+        if doc.needs_pass:
+            raise ProtectedPdf(tr('PDF protegido por palavra-passe'))
         meta = doc.metadata or {}
         n = min(MAX_PAGES, doc.page_count)
         pages = [doc[i].get_text() for i in range(n)]
@@ -182,9 +184,25 @@ def _pdf_reader():
     return PdfReader
 
 
+class ProtectedPdf(Exception):
+    """O PDF está cifrado e não foi possível abri-lo."""
+
+
 def _backend_pypdf(path):
     PdfReader = _pdf_reader()  # noqa: N806
-    reader = PdfReader(path)
+    try:
+        reader = PdfReader(path)
+        if reader.is_encrypted:
+            len(reader.pages)  # falha já aqui se não for possível decifrar
+            reader.pages[0].extract_text()
+    except Exception as e:  # noqa: BLE001
+        # Pelo nome, porque o pypdf pode ser o incluído ou o instalado
+        kind = type(e).__name__
+        if kind in ('FileNotDecryptedError', 'WrongPasswordError'):
+            raise ProtectedPdf(tr('PDF protegido por palavra-passe')) from e
+        if kind == 'DependencyError' and 'AES' in str(e):
+            raise ProtectedPdf(tr('PDF cifrado: para o ler, instale o PyMuPDF (ver README)')) from e
+        raise
     pages = []
     for i, page in enumerate(reader.pages):
         if i >= MAX_PAGES:
@@ -369,6 +387,7 @@ def extract_pdf(path):
               'texto': '', 'metodo': None, 'erro': None}
     raw = None
     errors = []
+    protected = None
     for name, fn in BACKENDS:
         try:
             raw = fn(path)
@@ -380,15 +399,22 @@ def extract_pdf(path):
             break
         except ImportError:
             continue
+        except ProtectedPdf as e:
+            # A leitura direta ainda pode encontrar o DOI nos metadados
+            protected = protected or str(e)
+            errors.append('%s: %s' % (tr(name), e))
+            continue
         except Exception as e:  # noqa: BLE001
             errors.append('%s: %s' % (tr(name), e))
             continue
     if raw is None:
-        result['erro'] = '; '.join(errors) or tr('nenhum método de leitura disponível')
+        result['erro'] = protected or '; '.join(errors) or tr('nenhum método de leitura disponível')
         return result
 
     try:
         _analyse(result, raw, path)
+        if protected and not result['texto'].strip():
+            result['erro'] = protected
     except Exception as e:  # noqa: BLE001 - nunca levantar exceção (ver docstring)
         result['erro'] = tr('análise do texto: %s') % e
         if not result['titulo']:

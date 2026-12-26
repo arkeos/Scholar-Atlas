@@ -15,17 +15,22 @@ import urllib.parse
 from ..i18n import tr
 
 BASE = 'https://api.openalex.org'
-USER_AGENT = 'QGIS-ScholarAtlas/0.6.3'
+USER_AGENT = 'QGIS-ScholarAtlas/1.0.0'
 
 WORK_FIELDS = ('id,doi,display_name,publication_year,authorships,keywords,'
                'topics,concepts,abstract_inverted_index')
+# Uma resposta que pode mudar (artigo ainda não registado, pesquisas) volta a ser
+# pedida ao fim deste tempo. As encontradas pelo identificador não caducam.
+CACHE_DAYS = 7
+CACHE_DATES = '_datas'  # chave da cache com o dia de cada resposta que caduca
+
 INST_FIELDS = 'id,display_name,display_name_alternatives,ror,country_code,type,geo'
 
 
 class OpenAlexError(Exception):
     """Erro de rede ou da API. fatal=True quando não vale a pena insistir
-    (chave recusada ou limite diário esgotado). kind diz a causa: 'rede',
-    'chave' ou 'limite'."""
+    (chave recusada ou limite diário esgotado). kind diz a causa: 'rede' (sem
+    resposta), 'resposta' (respondeu com um erro), 'chave' ou 'limite'."""
 
     def __init__(self, message, fatal=False, kind='rede'):
         super().__init__(message)
@@ -59,6 +64,10 @@ _INST_STOP = {'the', 'of', 'and', 'for', 'de', 'da', 'do', 'das', 'dos', 'e', 'l
 
 def _inst_tokens(s):
     return {t for t in _norm_tokens(s) if t not in _INST_STOP}
+
+
+def _today():
+    return int(time.time() // 86400)
 
 
 def title_similarity(a, b):
@@ -125,6 +134,10 @@ class OpenAlexClient(object):
                 self.cache = {}
             if not isinstance(self.cache, dict):
                 self.cache = {}
+        self.dates = self.cache.pop(CACHE_DATES, None)
+        if not isinstance(self.dates, dict):
+            self.dates = {}
+        self.use_stale = False  # True: não foi possível atualizar, serve a antiga
 
     # ------------------------------------------------------------------
     def save_cache(self):
@@ -136,7 +149,7 @@ class OpenAlexClient(object):
                 os.makedirs(d)
             tmp = self.cache_path + '.tmp'
             with open(tmp, 'w', encoding='utf-8') as fh:
-                json.dump(self.cache, fh)
+                json.dump(dict(self.cache, **{CACHE_DATES: self.dates}), fh)
             os.replace(tmp, self.cache_path)
         except Exception as e:  # noqa: BLE001
             self.log(tr('Não foi possível gravar a cache: %s') % e)
@@ -152,9 +165,36 @@ class OpenAlexClient(object):
         url = self._url(path, params)
         key = path + '?' + urllib.parse.urlencode(sorted((params or {}).items()))
         if key in self.cache:
-            return self.cache[key]
+            if self.offline or self.use_stale or not self._expired(key):
+                return self.cache[key]
+            try:
+                return self._request(url, path, key)
+            except OpenAlexError as e:
+                # Sem rede ou sem limite, a resposta antiga vale mais do que nenhuma
+                self.use_stale = True
+                self.log(tr('Não foi possível atualizar as respostas guardadas do OpenAlex; '
+                            'são usadas as antigas: %s') % e)
+                return self.cache[key]
         if self.offline:
             raise OpenAlexOffline(path)
+        return self._request(url, path, key)
+
+    def _expired(self, key):
+        """True se a resposta guardada pode ter mudado e já é antiga. As caches
+        até à versão 0.6.3 não têm datas: o que pode mudar é pedido de novo."""
+        found = self.cache[key] is not None
+        if found and (key.startswith('/works/doi:') or
+                      (key.startswith('/institutions?') and 'filter=' in key)):
+            return False
+        day = self.dates.get(key)
+        # Uma data no futuro (relógio acertado entretanto) também não serve
+        return not isinstance(day, int) or not 0 <= _today() - day < CACHE_DAYS
+
+    def _store(self, key, data):
+        self.cache[key] = data
+        self.dates[key] = _today()
+
+    def _request(self, url, path, key):
         if self.api_key:
             url += ('&' if '?' in url else '?') + 'api_key=' + urllib.parse.quote(self.api_key)
         wait = 1.0
@@ -179,10 +219,10 @@ class OpenAlexClient(object):
                     self._sleep(wait)
                     wait *= 2
                     continue
-                self.cache[key] = data
+                self._store(key, data)
                 return data
             if status == 404:
-                self.cache[key] = None
+                self._store(key, None)
                 return None
             if status in (429, 500, 502, 503, 504) and attempt < self.retries:
                 self._sleep(wait)
@@ -195,7 +235,7 @@ class OpenAlexClient(object):
                 raise OpenAlexError(tr('Limite de pedidos do OpenAlex esgotado (HTTP 429): '
                                        'tente mais tarde ou use uma chave da API'),
                                     fatal=True, kind='limite')
-            raise OpenAlexError(tr('HTTP %s em %s') % (status, path))
+            raise OpenAlexError(tr('HTTP %s em %s') % (status, path), kind='resposta')
         return None
 
     def _sleep(self, seconds):

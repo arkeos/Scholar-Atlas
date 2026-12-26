@@ -41,7 +41,7 @@ The PDFs stay on your computer. Only DOIs, titles (which may include the file na
 
 ## Limitations
 
-The plugin is marked as experimental. Scanned PDFs without text are not read, and affiliations taken from the PDF text should be checked. See the [full list](scholar_atlas/README.en.md#known-limitations-prototype).
+Scanned PDFs without text are not read, and affiliations taken from the PDF text should be checked. See the [full list](scholar_atlas/README.en.md#known-limitations).
 
 ## Problems and suggestions
 

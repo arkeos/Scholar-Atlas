@@ -1,4 +1,4 @@
-# Scholar Atlas : extension QGIS (version 0.6.3)
+# Scholar Atlas : extension QGIS (version 1.0.0)
 
 *[Português](README.md) · [English](README.en.md)*
 
@@ -22,7 +22,9 @@ Si vous indiquez un dossier de résultats, l'extension y enregistre aussi :
 | `scholar_atlas.gpkg` | les quatre couches ci-dessus, dans un GeoPackage |
 | `grafo_artigos.graphml` | graphe article–article (similarité thématique), pour Gephi, Cytoscape ou networkx |
 | `grafo_instituicoes.graphml` | graphe institution–institution, avec latitude et longitude (Gephi propose un « Geo Layout ») |
-| `artigos.csv`, `semelhanca_artigos.csv` | tableaux CSV séparés par `;`, qui s'ouvrent directement dans Excel |
+| `artigos.csv`, `semelhanca_artigos.csv` | tableaux CSV séparés par `;`, qui s'ouvrent directement dans Excel (avec virgule décimale en portugais et en français) |
+
+Si le dossier contient déjà des résultats, rien n'est remplacé : les nouveaux fichiers reçoivent tous le même numéro (`scholar_atlas_2.gpkg`, `artigos_2.csv`…).
 
 ## Différence avec l'extension Bibliometric Analysis
 
@@ -58,7 +60,7 @@ Sans PyMuPDF, l'extension essaie dans cet ordre `pypdf` (inclus dans l'extension
 
 L'extension utilise [OpenAlex](https://openalex.org), une base de données ouverte de publications scientifiques. Elle fonctionne sans clé, mais la limite quotidienne de requêtes est alors faible. Une clé **gratuite** en donne 10 fois plus. Pour l'obtenir, créez un compte sur <https://openalex.org/signup> et copiez la clé dans *Settings ▸ API key*. Collez-la ensuite dans le champ **Clé API** de l'extension.
 
-Chaque article demande environ 1 à 2 requêtes, plus 1 requête par tranche de 50 institutions. Les réponses sont conservées dans un cache local (`<profil QGIS>/scholar_atlas/cache_openalex.json`). Relancer le même dossier est donc presque instantané et ne consomme pas de requêtes.
+Chaque article demande environ 1 à 2 requêtes, plus 1 requête par tranche de 50 institutions. Les réponses sont conservées dans un cache local (`<profil QGIS>/scholar_atlas/cache_openalex.json`). Relancer le même dossier est donc presque instantané et ne consomme presque pas de requêtes. Ce qui n'a pas été trouvé, et les recherches par titre, sont redemandés après 7 jours. Pour repartir de zéro, utilisez le bouton **Supprimer les réponses enregistrées**.
 
 ## Fonctionnement
 
@@ -78,7 +80,8 @@ Chaque article demande environ 1 à 2 requêtes, plus 1 requête par tranche de 
 5. **Liens entre institutions (comptage fractionnaire).**
    - **Copublication.** Chaque article distribue 1 point par institution. Avec k institutions, chaque paire reçoit 1/(k−1). Un article avec 2 institutions vaut 1 pour la paire ; un article avec 26 institutions vaut 0,04 par paire. Ainsi, les grands consortiums ne remplissent pas la carte de lignes.
    - **Thématique.** La similarité d'une paire d'articles est répartie entre les paires de leurs institutions, divisée par √(nombre d'institutions de X × nombre d'institutions de Y).
-   - `peso` (poids) = `coautoria` + `tematica`. Les liens sous le **poids minimal** (0,20 par défaut) ne figurent pas sur la carte. Le résumé final indique combien ont été écartés. Utilisez 0 pour les voir tous.
+   - `peso` (poids) = `coautoria` + `tematica`. 
+   - **Quota minimal** (0,20 par défaut). Les liens dont chaque article se répartit entre trop d'institutions ne figurent pas sur la carte. Le quota d'une paire est la somme de 1/(k−1) pour chaque article en copublication et de 1/√(nombre d'institutions de X × nombre d'institutions de Y) pour chaque paire d'articles similaires. La similarité ne compte pas ici, car le seuil la filtre déjà ; le `peso` d'un lien thématique peut donc être inférieur au quota minimal. Le résumé final indique combien de liens ont été écartés. Utilisez 0 pour les voir tous.
 6. **Analyse de graphes.** Calculée en Python pur, sans bibliothèque supplémentaire.
    - **Graphe des articles** (liens de similarité) : les **communautés thématiques** sont détectées par la méthode de Louvain. Chaque communauté reçoit une étiquette composée de ses termes les plus caractéristiques.
    - **Graphe des institutions** (liens pondérés) :
@@ -94,7 +97,7 @@ Chaque article demande environ 1 à 2 requêtes, plus 1 requête par tranche de 
 
 - **Avant l'exécution :** quand vous choisissez le dossier, la fenêtre indique combien de PDF elle a trouvés. Le bouton **Exécuter** n'est actif que si le dossier contient des PDF.
 - **Pendant l'analyse :** la fenêtre montre la barre de progression et l'étape en cours (par exemple, « Lecture de 4 sur 12 : article.pdf »). Le bouton **Annuler l'analyse** interrompt le traitement. Vous pouvez fermer la fenêtre et continuer à travailler dans QGIS, car l'analyse se poursuit en arrière-plan. Pour la suivre à nouveau, rouvrez la fenêtre depuis le menu.
-- **À la fin :** la fenêtre montre un résumé et un tableau avec l'état de chaque fichier. Les cas à vérifier apparaissent en premier : « PDF illisible », « DOI avec un autre titre : à vérifier » (le DOI lu dans le PDF peut être celui d'un autre article), « Introuvable dans OpenAlex », « Pas de réponse d’OpenAlex », « Absent de la carte » (sans institutions ou sans coordonnées) et « Identifié par le titre : à vérifier ». Si la carte est vide, la fenêtre indique pourquoi et que faire. La colonne **Détail** commence par la cause. Double-cliquez sur une ligne pour ouvrir le PDF. Après avoir choisi **Nouvelle analyse**, le bouton **Voir les résultats** revient au dernier tableau. **Afficher le journal détaillé** montre tous les messages, et **Ouvrir le dossier des résultats** ouvre le dossier où les fichiers ont été enregistrés.
+- **À la fin :** la fenêtre montre un résumé et un tableau avec l'état de chaque fichier. Les cas à vérifier apparaissent en premier : « PDF illisible », « DOI avec un autre titre : à vérifier » (le DOI lu dans le PDF peut être celui d'un autre article), « Introuvable dans OpenAlex », « Pas de réponse d’OpenAlex », « Absent de la carte » (sans institutions ou sans coordonnées) et « Identifié par le titre : à vérifier ». Si la carte est vide, la fenêtre indique pourquoi et que faire. La colonne **Détail** commence par la cause, et le texte complet de la ligne choisie apparaît sous le tableau. Double-cliquez sur une ligne pour ouvrir le PDF. Après avoir choisi **Nouvelle analyse**, le bouton **Voir les résultats** revient au dernier tableau. **Afficher le journal détaillé** montre tous les messages, et **Ouvrir le dossier des résultats** ouvre le dossier où les fichiers ont été enregistrés.
 - **Ce qui est envoyé :** seuls le DOI et le titre de chaque article (ou les titres possibles, y compris le nom du fichier) et, lorsqu'ils manquent, les noms des institutions lus dans le PDF ou dans OpenAlex sont envoyés à OpenAlex. Les PDF restent sur votre ordinateur. La clé API est conservée dans votre profil QGIS.
 
 ## Champs principaux
@@ -141,14 +144,29 @@ QGIS affiche le nom traduit. Dans les expressions, les filtres, les CSV et les G
 - Pour voir un seul thème, filtrez la couche des institutions, par exemple avec `"tema" = 2`.
 - Pour ne voir que les liens forts, filtrez la couche des liens, par exemple avec `"peso" >= 1` ou `"tipo" = 'coautoria'`.
 
-## Limites connues (prototype)
+## Limites connues
 
+- Les PDF protégés par mot de passe ne sont pas lus. Certains PDF chiffrés sans mot de passe nécessitent PyMuPDF ; le tableau l'indique.
 - Les PDF numérisés (image seule, sans texte) ne sont pas lus, car il n'y a pas d'OCR. Si le nom du fichier contient le DOI (ex. : `10.1016_j.xxx.2020.01.001.pdf`), ce DOI est utilisé.
 - La lecture des affiliations dans le PDF est une heuristique. Une ligne mal coupée ou une institution au nom très générique peut donner une mauvaise correspondance. C'est pourquoi ces cas sont signalés pour vérification.
 - La partie TF-IDF repose sur les mots partagés. Entre langues différentes, seul le profil thématique d'OpenAlex rapproche les articles.
 - Les descriptions des thèmes utilisent les mots des articles eux-mêmes et ne sont donc pas traduites.
 - Les communautés de Louvain dépendent du seuil de similarité. Avec peu d'articles, ou un seuil élevé, beaucoup d'articles restent « Sans liens thématiques ».
 - L'intermédiarité est calculée sur toutes les institutions. Dans des réseaux de milliers d'institutions, cette étape peut prendre quelques minutes.
+
+## Nouveautés de la version 1.0.0
+
+Première version stable.
+
+- Les résultats des analyses précédentes ne sont jamais remplacés : les nouveaux fichiers reçoivent un numéro.
+- Les PDF illisibles ne sont plus comparés par leur nom de fichier, ce qui créait de faux thèmes.
+- L'option « Poids minimal du lien » devient **Quota minimal du lien** et ne tient plus compte de la similarité. Les articles proches ayant plusieurs institutions ne perdent plus leurs liens thématiques.
+- Ce qui n'a pas été trouvé dans OpenAlex est recherché de nouveau après 7 jours, et un bouton supprime les réponses enregistrées.
+- La fenêtre s'utilise au clavier seul, les champs ont un nom pour les lecteurs d'écran et le texte complet de chaque ligne apparaît sous le tableau.
+- Les CSV utilisent la virgule décimale en portugais et en français, comme l'attend Excel.
+- Les PDF protégés par mot de passe sont signalés comme tels.
+- Changer de langue conserve les derniers résultats, et les largeurs de colonne choisies sont conservées quand la fenêtre est redimensionnée.
+- Les erreurs d'OpenAlex n'apparaissent plus comme une absence d'Internet, et une analyse annulée avant de démarrer n'apparaît plus comme un échec.
 
 ## Nouveautés de la version 0.6.3
 

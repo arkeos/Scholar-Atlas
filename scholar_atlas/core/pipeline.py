@@ -295,6 +295,8 @@ def run(folder, recursive=True, use_openalex=True, client=None, mailto=None,
     instituicoes  {id: {nome, ror, pais, tipo, lat, lon, cidade, artigos, autores}}
     arestas       lista de (i, j, semelhança, termos_comuns) entre artigos
     ligacoes      lista de ligações entre instituições
+                  (min_weight: quota mínima; cada artigo reparte 1 ponto pelas
+                  suas instituições, ver _run)
     resumo        contagens para o relatório final
     ficheiros     estado de cada PDF: [{ficheiro, caminho, estado, titulo, detalhe}]
     """
@@ -468,6 +470,7 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
                 log(tr('[%s] sem correspondência no OpenAlex') % name)
             if unreadable:
                 st, det = ST_UNREADABLE, info.get('erro')
+                art['ilegivel'] = True
             elif not use_openalex:
                 st, det = ST_TEXT_ONLY, tr('OpenAlex desligado')
             elif failed:
@@ -576,6 +579,7 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
         key = (a, b) if a < b else (b, a)
         return links.setdefault(key, {'origem': key[0], 'destino': key[1],
                                       'n_coautoria': 0, 'artigos_coautoria': set(),
+                                      'quota': 0.0,
                                       'coautoria': 0.0, 'tematica': 0.0,
                                       'sim_max': 0.0, 'sim_soma': 0.0, 'n_pares_tem': 0,
                                       'termos': {}})
@@ -590,6 +594,7 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
             l = link(a, b)
             l['n_coautoria'] += 1
             l['coautoria'] += 1.0 / (k - 1)
+            l['quota'] += 1.0 / (k - 1)
             l['artigos_coautoria'].add(idx)
 
     for i, j, sim, common in edges:
@@ -599,12 +604,13 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
                 if a != b:
                     pairs.add((a, b) if a < b else (b, a))
         # A semelhança de um par de artigos reparte-se pelos pares de instituições
-        share = sim / math.sqrt(len(art_insts[i]) * len(art_insts[j]) or 1)
+        quota = 1.0 / math.sqrt(len(art_insts[i]) * len(art_insts[j]) or 1)
         for a, b in pairs:
             l = link(a, b)
             l['sim_max'] = max(l['sim_max'], sim)
             l['sim_soma'] += sim
-            l['tematica'] += share
+            l['tematica'] += sim * quota
+            l['quota'] += quota
             l['n_pares_tem'] += 1
             for t in common:
                 l['termos'][t] = l['termos'].get(t, 0) + sim
@@ -615,7 +621,9 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
         l['coautoria'] = round(l['coautoria'], 4)
         l['tematica'] = round(l['tematica'], 4)
         l['peso'] = round(l['coautoria'] + l['tematica'], 4)
-        if l['peso'] < min_weight:
+        # Só conta a repartição pelas instituições: a semelhança já foi filtrada
+        # pelo limiar, e contá-la outra vez apagava quase todas as temáticas.
+        if round(l['quota'], 4) < min_weight:
             filtered += 1
             continue
         if l['n_coautoria'] and l['n_pares_tem']:
@@ -629,7 +637,7 @@ def _run(folder, pdfs, use_openalex, client, threshold, top_k, min_weight,
         link_list.append(l)
     link_list.sort(key=lambda l: -l['peso'])
     if filtered:
-        log(tr('Ligações com peso inferior a %s, não incluídas: %d')
+        log(tr('Ligações com quota inferior a %s, não incluídas: %d')
             % (decimal(min_weight), filtered))
 
     # 5) Análise de grafos --------------------------------------------
